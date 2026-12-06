@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRVSTQuant — Monte Carlo Powerhouse</title>
+<meta name="description" content="Monte Carlo options powerhouse: GBM, Heston stochastic volatility, and Merton jump diffusion with analytical benchmarks, antithetic variance reduction, seeded RNG, and live Greeks. Pure Canvas + vanilla JS, zero dependencies.">
+<style>
+:root{color-scheme:dark;--bg:#080c1a;--card:#121832;--card2:#0e1430;--line:#263056;--txt:#eef1fd;--mut:#9aa6c7;--acc:#6ee7b7;--acc2:#7aa2ff;--good:#51e08c;--warn:#ffc857;--bad:#ff6b6b;--put:#f472b6}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--txt);line-height:1.6}
+a{color:var(--acc)}
+.topbar{border-bottom:1px solid var(--line);background:radial-gradient(900px 300px at 15% 0%,#27408b55,transparent),var(--bg);position:sticky;top:0;z-index:10}
+.topbar-inner{max-width:1280px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{font-weight:800;letter-spacing:-.3px;font-size:18px;text-decoration:none;color:var(--txt)}
+.brand span{color:var(--acc)}
+.topbar-inner .sub{color:var(--mut);font-size:13px;margin:0}
+.topbar-inner .spacer{flex:1}
+.btn{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#131c38;color:var(--txt);padding:8px 14px;font-size:13.5px;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--acc)}
+.btn.primary{border-color:var(--acc);background:var(--acc);color:#04121a;font-weight:700}
+.btn.primary:hover{background:#8ef0ff}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 20px 40px}
+.layout{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.panel{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel section{border:1px solid var(--line);border-radius:12px;padding:12px 12px;margin-bottom:12px;background:#ffffff05}
+.panel section h2{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mut);margin:0 0 8px}
+.row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.row label{flex:0 0 auto;min-width:118px;color:var(--mut);font-size:12.5px}
+.row output{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--acc);font-size:12.5px;min-width:76px;text-align:right}
+input[type=range]{flex:1 1 90px;min-width:80px;accent-color:var(--acc)}
+input[type=number]{width:90px;background:#0a0f24;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:6px 8px;font-size:13px}
+.seg{display:flex;gap:8px;margin-bottom:8px}
+.seg button{flex:1;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#131c38;color:var(--mut);padding:8px 4px;font-size:12.5px;font-weight:600}
+.seg button[aria-pressed="true"]{border-color:var(--acc);color:#04121a;background:var(--acc)}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.presets button{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#131c38;color:var(--txt);padding:7px 4px;font-size:12px}
+.presets button:hover{border-color:var(--acc2)}
+#resim{width:100%;font-size:14px;padding:10px}
+.prog{height:8px;border:1px solid var(--line);border-radius:99px;background:#0a0f24;margin-top:10px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:99px;transition:width .1s}
+.note{font-size:12px;color:var(--mut);margin:6px 0 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-variant-numeric:tabular-nums;font-size:13px}
+.kv dt{color:var(--mut);margin:0}.kv dd{margin:0;text-align:right}
+.kv dd.good{color:var(--good)}.kv dd.warn{color:var(--warn)}
+.greeks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
+.greek{border:1px solid var(--line);border-radius:10px;padding:8px 6px;text-align:center;background:#ffffff04}
+.greek b{display:block;font-size:14px;font-variant-numeric:tabular-nums}
+.greek small{color:var(--mut);font-size:11px}
+.greek.wide{grid-column:span 3;font-size:12px;color:var(--mut);padding:6px}
+.main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.card h2{margin:0 0 2px;font-size:17px;letter-spacing:-.3px}
+.card p.hint{margin:0 0 10px;color:var(--mut);font-size:13px}
+canvas.chart{width:100%;display:block;border:1px solid var(--line);border-radius:12px;background:#05081a;touch-action:none}
+#fan{height:360px}
+#conv{height:180px}
+#hist{height:190px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:22px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#ffffff04}
+.stat small{color:var(--mut);font-size:11.5px;display:block}
+.stat b{font-size:16px;font-variant-numeric:tabular-nums}
+.stat b.mc{color:var(--acc)}.stat b.bs{color:var(--acc2)}.stat b.vr{color:var(--warn)}
+.formula{font-size:12.5px;color:var(--mut);background:#0a0f24;border:1px solid var(--line);border-radius:12px;padding:12px 14px;overflow:auto}
+.formula code{color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+footer{color:var(--mut);font-size:13px;padding:18px 0 0}
+@media (max-width:900px){.layout{grid-template-columns:1fr}#fan{height:300px}}
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-inner">
+<a class="brand" href="../">◍ HRVST<span>Quant</span></a>
+<p class="sub">Monte Carlo powerhouse · GBM · Heston · jumps · vanilla JS, zero deps</p>
+<span class="spacer"></span>
+<a class="btn" href="../">← Collection</a>
+<a class="btn" href="https://github.com/jio32-af/HRVSTCollection">GitHub ↗</a>
+</div></div>
+
+<div class="wrap"><div class="layout">
+<aside class="panel" aria-label="Controls">
+  <section>
+    <h2>Contract</h2>
+    <div class="seg" role="group" aria-label="Option type">
+      <button id="callBtn" aria-pressed="true">Call</button>
+      <button id="putBtn" aria-pressed="false">Put</button>
+    </div>
+    <div class="seg" role="group" aria-label="Price dynamics">
+      <button id="modelGBM" aria-pressed="true">GBM</button>
+      <button id="modelHeston" aria-pressed="false">Heston</button>
+      <button id="modelMerton" aria-pressed="false">Jumps</button>
+    </div>
+    <div class="presets">
+      <button data-preset="bluechip">🏦 Blue chip</button>
+      <button data-preset="meme">🚀 Meme stock</button>
+      <button data-preset="crash">💥 Crash risk</button>
+      <button data-preset="volcluster">🌊 Vol cluster</button>
+    </div>
+    <div class="row"><label for="spot">Spot S₀ ($)</label><input id="spot" type="range" min="10" max="300" step="1" value="100"><output id="spotVal" for="spot">100</output></div>
+    <div class="row"><label for="strike">Strike K ($)</label><input id="strike" type="range" min="10" max="300" step="1" value="100"><output id="strikeVal" for="strike">100</output></div>
+    <div class="row"><label for="vol" id="volLabel">Volatility σ</label><input id="vol" type="range" min="0.05" max="1" step="0.01" value="0.20"><output id="volVal" for="vol">20%</output></div>
+    <div class="row"><label for="rate">Risk-free r</label><input id="rate" type="range" min="0" max="0.15" step="0.0025" value="0.05"><output id="rateVal" for="rate">5.00%</output></div>
+    <div class="row"><label for="mat">Expiry T (yrs)</label><input id="mat" type="range" min="0.05" max="5" step="0.05" value="1"><output id="matVal" for="mat">1.00y</output></div>
+    <div class="row"><label for="paths">Paths N</label><input id="paths" type="range" min="1000" max="200000" step="1000" value="20000"><output id="pathsVal" for="paths">20,000</output></div>
+    <p class="note" id="volNote">σ = diffusion vol. Fan draws up to 400 paths; pricing + convergence use all N.</p>
+  </section>
+  <section id="advHeston" hidden>
+    <h2>Heston stochastic vol</h2>
+    <div class="row"><label for="kappa">Mean rev. κ</label><input id="kappa" type="range" min="0.5" max="6" step="0.1" value="2"><output id="kappaVal" for="kappa">2.0</output></div>
+    <div class="row"><label for="theta">Long vol √θ</label><input id="theta" type="range" min="0.05" max="0.8" step="0.01" value="0.2"><output id="thetaVal" for="theta">20%</output></div>
+    <div class="row"><label for="xi">Vol of vol ξ</label><input id="xi" type="range" min="0.05" max="1" step="0.01" value="0.3"><output id="xiVal" for="xi">0.30</output></div>
+    <div class="row"><label for="rho">Correl. ρ</label><input id="rho" type="range" min="-0.95" max="0.5" step="0.05" value="-0.6"><output id="rhoVal" for="rho">−0.60</output></div>
+  </section>
+  <section id="advMerton" hidden>
+    <h2>Merton jumps</h2>
+    <div class="row"><label for="lambda">Intensity λ</label><input id="lambda" type="range" min="0" max="2" step="0.05" value="0.5"><output id="lambdaVal" for="lambda">0.50/yr</output></div>
+    <div class="row"><label for="muJ">Mean jump μ<sub>J</sub></label><input id="muJ" type="range" min="-0.3" max="0.1" step="0.01" value="-0.1"><output id="muJVal" for="muJ">−10%</output></div>
+    <div class="row"><label for="sigJ">Jump vol σ<sub>J</sub></label><input id="sigJ" type="range" min="0" max="0.5" step="0.01" value="0.2"><output id="sigJVal" for="sigJ">20%</output></div>
+  </section>
+  <section>
+    <h2>Variance reduction</h2>
+    <div class="seg" role="group" aria-label="Antithetic variates">
+      <button id="antiOn" aria-pressed="true">Antithetic ON</button>
+      <button id="antiOff" aria-pressed="false">OFF</button>
+    </div>
+    <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="1" max="999999" step="1" value="42"><button id="dice" class="btn" title="Randomize seed">🎲</button></div>
+    <p class="note">Antithetic pairs share one draw (Z/−Z); each leg doubles as a crude path, so the VR factor is measured, not guessed. Fixed seed ⇒ reproducible runs + common-random-number Greeks.</p>
+  </section>
+  <section>
+    <h2>Simulation</h2>
+    <button id="resim" class="btn primary">↻ Resimulate</button>
+    <div class="prog"><i id="prog"></i></div>
+    <p class="note" id="perf">—</p>
+  </section>
+  <section>
+    <h2>Prices &amp; Greeks</h2>
+    <dl class="kv">
+      <dt>Monte Carlo</dt><dd id="mcPrice">—</dd>
+      <dt id="benchLabel">Black–Scholes</dt><dd id="benchPrice">—</dd>
+      <dt>Gap (in SE)</dt><dd id="gap">—</dd>
+      <dt>Std. error</dt><dd id="se">—</dd>
+      <dt>95% CI</dt><dd id="ci">—</dd>
+      <dt>P(expire ITM)</dt><dd id="itm">—</dd>
+    </dl>
+    <div class="greeks">
+      <div class="greek"><b id="delta">—</b><small>Δ Delta</small></div>
+      <div class="greek"><b id="gamma">—</b><small>Γ Gamma</small></div>
+      <div class="greek"><b id="vega">—</b><small>ν Vega /1%</small></div>
+      <div class="greek"><b id="thetaG">—</b><small>Θ Theta /day</small></div>
+      <div class="greek"><b id="rhoG">—</b><small>Ρ Rho /1%</small></div>
+      <div class="greek wide" id="greekNote">Closed-form Greeks</div>
+    </div>
+  </section>
+  <section>
+    <h2>How it works</h2>
+    <p class="note" id="howto">—</p>
+  </section>
+</aside>
+
+<div class="main">
+  <div class="card">
+    <h2>Path fan · <span id="modelLabel">GBM</span> <span id="otypeLabel">Call</span> <span id="fps" style="color:var(--mut);font-size:12px;font-weight:400">· — fps</span></h2>
+    <p class="hint">Green = expires in-the-money, slate = out-of-the-money vs K. Drag the dashed amber strike line.</p>
+    <canvas id="fan" class="chart" aria-label="Simulated price path fan chart"></canvas>
+    <div class="legend">
+      <span><i style="background:#34d399"></i>ITM paths</span>
+      <span><i style="background:#5b6b94"></i>OTM paths</span>
+      <span><i style="background:#ffc857"></i>Strike K (drag me)</span>
+      <span><i style="background:#eef1fd"></i>Spot S₀</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><small>MC price</small><b class="mc" id="sMc">—</b></div>
+      <div class="stat"><small id="sAnalLabel">BS price</small><b class="bs" id="sAnal">—</b></div>
+      <div class="stat"><small>VR factor</small><b class="vr" id="sVR">—</b></div>
+      <div class="stat"><small>ITM paths (drawn)</small><b id="sItm">—</b></div>
+      <div class="stat"><small>Drawn / total</small><b id="sN">—</b></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Convergence · MC → analytical</h2>
+    <p class="hint">Live running MC estimate (log N) with ±2 SE band vs the analytical price. Watch big-N runs converge in real time.</p>
+    <canvas id="conv" class="chart" aria-label="Monte Carlo convergence chart"></canvas>
+  </div>
+  <div class="card">
+    <h2>Terminal distribution · S<sub>T</sub></h2>
+    <p class="hint">Histogram of simulated terminal prices (≤20k sampled). GBM overlays the exact lognormal density; dashed amber = K.</p>
+    <canvas id="hist" class="chart" aria-label="Terminal price histogram"></canvas>
+  </div>
+  <div class="formula" id="formulas">—</div>
+  <footer>HRVSTQuant · single <code>index.html</code>, no libraries, no network calls — double-click and it runs offline. Educational, not financial advice.</footer>
+</div>
+</div></div>
+
+<script>
+"use strict";
+/* ============ Seeded RNG: mulberry32 + Box-Muller ============ */
+const RNG = {
+  s: 42, spare: null,
+  setSeed(seed){ this.s = seed>>>0 || 1; this.spare = null; },
+  uniform(){
+    this.s = this.s + 0x6D2B79F5 | 0;
+    let t = Math.imul(this.s ^ this.s>>>15, 1 | this.s);
+    t = t + Math.imul(t ^ t>>>7, 61 | t) ^ t;
+    return ((t ^ t>>>14)>>>0)/4294967296;
+  },
+  normal(){
+    if(this.spare !== null){ const v = this.spare; this.spare = null; return v; }
+    let u1 = 0;
+    while(u1 === 0) u1 = this.uniform();
+    const u2 = this.uniform();
+    const r = Math.sqrt(-2.0*Math.log(u1)), t = 2.0*Math.PI*u2;
+    this.spare = r*Math.sin(t);
+    return r*Math.cos(t);
+  }
+};
+/* ============ Tiny complex helpers ([re,im]) ============ */
+function cAdd(a,b){ return [a[0]+b[0], a[1]+b[1]]; }
+function cSub(a,b){ return [a[0]-b[0], a[1]-b[1]]; }
+function cMul(a,b){ return [a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]]; }
+function cDiv(a,b){ const d=b[0]*b[0]+b[1]*b[1]; return [(a[0]*b[0]+a[1]*b[1])/d, (a[1]*b[0]-a[0]*b[1])/d]; }
+function cExp(a){ const e=Math.exp(a[0]); return [e*Math.cos(a[1]), e*Math.sin(a[1])]; }
+function cLn(a){ return [0.5*Math.log(a[0]*a[0]+a[1]*a[1]), Math.atan2(a[1],a[0])]; }
+function cSqrt(a){ const r=Math.sqrt(a[0]*a[0]+a[1]*a[1]), t=Math.atan2(a[1],a[0])/2; return [Math.sqrt(r)*Math.cos(t), Math.sqrt(r)*Math.sin(t)]; }
+/* ============ Normal CDF (A&S 26.2.17) + PDF ============ */
+const SQRT2PI = Math.sqrt(2*Math.PI);
+function normPDF(x){ return Math.exp(-0.5*x*x)/SQRT2PI; }
+function normCDF(x){
+  const b1=0.319381530, b2=-0.356563782, b3=1.781477937, b4=-1.821255978, b5=1.330274429, p=0.2316419;
+  const ax = Math.abs(x);
+  const t = 1/(1+p*ax);
+  const poly = ((((b5*t+b4)*t)+b3)*t+b2)*t+b1;
+  const y = 1 - poly*t*normPDF(ax);
+  return x < 0 ? 1-y : y;
+}
+/* ============ Black-Scholes + full Greeks (theta/day, rho/1%) ============ */
+function bsGreeks(S,K,r,sig,T,isCall){
+  if(T<=0 || sig<=0 || S<=0 || K<=0){
+    const fwd = S - K*Math.exp(-r*Math.max(T,0));
+    const price = Math.max(isCall ? fwd : -fwd, 0);
+    const d = isCall ? (fwd>0?1:0) : (fwd<0?-1:0);
+    return {price, delta:d, gamma:0, vega:0, theta:0, rho:0};
+  }
+  const sqT = Math.sqrt(T);
+  const d1 = (Math.log(S/K)+(r+0.5*sig*sig)*T)/(sig*sqT);
+  const d2 = d1 - sig*sqT;
+  const disc = Math.exp(-r*T), phi = normPDF(d1);
+  const Nd1 = normCDF(d1);
+  const price = isCall ? S*Nd1-K*disc*normCDF(d2) : K*disc*normCDF(-d2)-S*(1-Nd1);
+  const delta = isCall ? Nd1 : Nd1-1;
+  const gamma = phi/(S*sig*sqT);
+  const vega = S*phi*sqT/100;
+  const carry = S*phi*sig/(2*sqT);
+  const theta = (isCall ? -carry - r*K*disc*normCDF(d2) : -carry + r*K*disc*normCDF(-d2))/365;
+  const rho = (isCall ? K*T*disc*normCDF(d2) : -K*T*disc*normCDF(-d2))/100;
+  return {price, delta, gamma, vega, theta, rho};
+}
+/* ============ Merton jump diffusion: Poisson-weighted BS series ============ */
+function mertonK(muJ, sigJ){ return Math.exp(muJ+0.5*sigJ*sigJ)-1; }
+function mertonPrice(S,K,r,sig,T,lam,muJ,sigJ,isCall){
+  if(lam<=0 || T<=0) return bsGreeks(S,K,r,sig,Math.max(T,0),isCall).price;
+  const k = mertonK(muJ,sigJ), lamT = lam*T, lk = Math.log(1+k);
+  let w = Math.exp(-lamT), price = 0, n = 0;
+  for(;;){
+    const sigN = Math.sqrt(sig*sig + n*sigJ*sigJ/T);
+    const rN = r - lam*k + (n>0 ? n*lk/T : 0);
+    // e^((rN−r)T) converts the rN-discounted BS kernel to the true r-discounted conditional price
+    price += w*Math.exp((rN-r)*T)*bsGreeks(S,K,rN,sigN,T,isCall).price;
+    n++; w *= lamT/n;
+    if(n>200) break;
+    if(n > lamT+12 && w < 1e-13) break;
+  }
+  return price;
+}
+/* ============ Heston CF (Duffie-Pan-Singleton affine form) + Fourier integral ============ */
+function hestonF(u, S0, r, T, kap, th, xi, rho, v0){
+  // u = [re,im]; f(u) = E[exp(iu ln S_T)], r folded in explicitly
+  const xiu = [xi*u[0], xi*u[1]];
+  const beta = [kap + rho*xiu[1], -rho*xiu[0]];        // κ − ρξ(iu)
+  const u2 = cMul(u,u);
+  const alpha = [-u2[0]/2 + u[1]/2, -u2[1]/2 - u[0]/2]; // −u²/2 − iu/2
+  const x2 = xi*xi;
+  const d = cSqrt(cSub(cMul(beta,beta), [2*x2*alpha[0], 2*x2*alpha[1]])); // √(β²−4αγ), γ=ξ²/2
+  const rm = cDiv(cSub(beta,d),[x2,0]), rp = cDiv(cAdd(beta,d),[x2,0]);
+  const g = cDiv(rm,rp);
+  const edT = cExp([-d[0]*T, -d[1]*T]);
+  const D = cMul(rm, cDiv(cSub([1,0],edT), cSub([1,0],cMul(g,edT))));
+  const C = cMul([kap*th,0], cSub(cMul(rm,[T,0]), cMul([2/x2,0], cLn(cDiv(cSub([1,0],cMul(g,edT)), cSub([1,0],g))))));
+  const iuS = [-u[1]*(Math.log(S0)+r*T), u[0]*(Math.log(S0)+r*T)]; // iu(lnS0+rT)
+  return cExp(cAdd(cAdd(C, cMul(D,[v0,0])), iuS));
+}
+function hestonProbs(S0,K,r,T,kap,th,xi,rho,v0){
+  const lnK = Math.log(K), F = S0*Math.exp(r*T);
+  const PHI_MAX = 150, NPAN = 3000, h = (PHI_MAX-1e-6)/NPAN;
+  let s1 = 0, s2 = 0;
+  for(let j=0;j<=NPAN;j++){
+    const phi = 1e-6 + j*h;
+    const wgt = (j===0||j===NPAN) ? 1 : (j%2 ? 4 : 2);
+    const e1 = cDiv(cMul([Math.cos(-phi*lnK), Math.sin(-phi*lnK)], hestonF([phi,-1],S0,r,T,kap,th,xi,rho,v0)), [0,phi*F]);
+    const e2 = cDiv(cMul([Math.cos(-phi*lnK), Math.sin(-phi*lnK)], hestonF([phi,0],S0,r,T,kap,th,xi,rho,v0)), [0,phi]);
+    s1 += wgt*e1[0]; s2 += wgt*e2[0];
+  }
+  return [0.5 + s1*h/(3*Math.PI), 0.5 + s2*h/(3*Math.PI)];
+}
+function hestonPrice(S0,K,r,T,kap,th,xi,rho,v0,isCall){
+  if(xi<=0) return bsGreeks(S0,K,r,Math.sqrt(Math.max(v0,1e-12)),T,isCall).price;
+  const disc = Math.exp(-r*T);
+  const pr = hestonProbs(S0,K,r,T,kap,th,xi,rho,v0);
+  const call = S0*pr[0] - K*disc*pr[1];
+  return isCall ? call : call - S0 + K*disc;
+}
+/* ============ State ============ */
+const $ = id => document.getElementById(id);
+const els = {spot:$("spot"),strike:$("strike"),vol:$("vol"),rate:$("rate"),mat:$("mat"),paths:$("paths"),
+  kappa:$("kappa"),theta:$("theta"),xi:$("xi"),rho:$("rho"),lambda:$("lambda"),muJ:$("muJ"),sigJ:$("sigJ"),seed:$("seed")};
+const out = {spot:$("spotVal"),strike:$("strikeVal"),vol:$("volVal"),rate:$("rateVal"),mat:$("matVal"),paths:$("pathsVal"),
+  kappa:$("kappaVal"),theta:$("thetaVal"),xi:$("xiVal"),rho:$("rhoVal"),lambda:$("lambdaVal"),muJ:$("muJVal"),sigJ:$("sigJVal")};
+let isCall = true, model = "gbm", antithetic = true;
+const STEPS = 100, HSTEP = 60, MAXDRAW = 400, CONV_PTS = 60, HIST_MAX = 20000, BUMP_N = 8000;
+let fanPaths = [], fanST = [], convN = [], convMC = [], convSE = [], stSample = [];
+let mcPrice = 0, stdErr = 0, crudeSE = 0, vrFactor = 1, itmProb = 0, benchLevel = 0, benchName = "Black–Scholes";
+let lastMs = 0, pathsPerSec = 0, runId = 0, reveal = 1, revealT0 = 0, fpsEMA = 60, draggingK = false;
+
+function params(){
+  return {S0:+els.spot.value, K:+els.strike.value, sig:+els.vol.value, r:+els.rate.value, T:+els.mat.value,
+    N:+els.paths.value, kap:+els.kappa.value, th:+els.theta.value*+els.theta.value, xi:+els.xi.value,
+    rho:+els.rho.value, lam:+els.lambda.value, muJ:+els.muJ.value, sigJ:+els.sigJ.value, seed:+els.seed.value|0};
+}
+function fmt(n,d=2){ return n.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function payoff(ST,K){ return isCall ? Math.max(ST-K,0) : Math.max(K-ST,0); }
+function syncLabels(){
+  const p = params();
+  out.spot.textContent = "$"+fmt(p.S0,0);
+  out.strike.textContent = "$"+fmt(p.K,0);
+  out.vol.textContent = Math.round(p.sig*100)+"%";
+  out.rate.textContent = (p.r*100).toFixed(2)+"%";
+  out.mat.textContent = p.T.toFixed(2)+"y";
+  out.paths.textContent = p.N.toLocaleString("en-US");
+  out.kappa.textContent = p.kap.toFixed(1);
+  out.theta.textContent = Math.round(Math.sqrt(p.th)*100)+"%";
+  out.xi.textContent = p.xi.toFixed(2);
+  out.rho.textContent = (p.rho<0?"−":"")+Math.abs(p.rho).toFixed(2);
+  out.lambda.textContent = p.lam.toFixed(2)+"/yr";
+  out.muJ.textContent = (p.muJ<0?"−":"+")+Math.abs(Math.round(p.muJ*100))+"%";
+  out.sigJ.textContent = Math.round(p.sigJ*100)+"%";
+  $("otypeLabel").textContent = isCall ? "Call" : "Put";
+  $("modelLabel").textContent = model==="gbm" ? "GBM" : model==="heston" ? "Heston" : "Merton jumps";
+  $("advHeston").hidden = model!=="heston";
+  $("advMerton").hidden = model!=="merton";
+  $("volLabel").textContent = model==="heston" ? "Spot vol √v₀" : "Volatility σ";
+  $("volNote").textContent = model==="heston"
+    ? "σ sets spot vol √v₀ (v₀=σ²). Fan draws up to 400 paths; pricing + convergence use all N."
+    : model==="merton"
+    ? "σ = diffusion vol between jumps. Fan draws up to 400 paths; pricing + convergence use all N."
+    : "σ = diffusion vol. Fan draws up to 400 paths; pricing + convergence use all N.";
+  benchName = model==="gbm" ? "Black–Scholes" : model==="heston" ? "Heston Fourier" : "Merton series";
+  $("benchLabel").textContent = benchName;
+  $("sAnalLabel").textContent = model==="gbm" ? "BS price" : model==="heston" ? "Fourier price" : "Series price";
+  $("howto").textContent = model==="gbm"
+    ? "Risk-neutral GBM: S(t+dt)=S(t)·exp((r−½σ²)dt+σ√dt·Z), Z∼N(1) via seeded Box–Muller. MC = e^(−rT)·mean(payoff). Benchmark: closed-form Black–Scholes (A&S Φ). Drag the amber K line."
+    : model==="heston"
+    ? "Heston: dS=rS·dt+√v·S·dW₁, dv=κ(θ−v)dt+ξ√v·dW₂, corr ρ — full-truncation Euler ("+HSTEP+" steps). Benchmark: affine characteristic function + Simpson Fourier integral. σ slider sets spot vol √v₀."
+    : "Merton: GBM + compound Poisson jumps (λ/yr, log-jumps ∼N(μJ,σJ²)), drift −λk compensator. Benchmark: Poisson-weighted Black–Scholes series. Drag the amber K line.";
+  $("formulas").innerHTML = model==="gbm"
+    ? "GBM terminal law: <code>S_T = S₀·exp((r − ½σ²)T + σ√T·Z)</code> · BS call <code>S₀Φ(d₁) − Ke^(−rT)Φ(d₂)</code>, <code>d₁ = (ln(S₀/K)+(r+½σ²)T)/(σ√T)</code> · Δ <code>Φ(d₁)</code> / <code>Φ(d₁)−1</code>, Γ <code>φ(d₁)/(S₀σ√T)</code>, ν <code>S₀φ(d₁)√T</code>/100, Θ/day, Ρ/1%."
+    : model==="heston"
+    ? "Heston SDE: <code>dS = rS·dt + √v·S·dW₁</code>, <code>dv = κ(θ−v)dt + ξ√v·dW₂</code>, <code>dW₁dW₂ = ρ·dt</code> · Price <code>S₀P₁ − Ke^(−rT)P₂</code> via affine CF <code>f(u)=exp(C+Dv₀+iu(lnS₀+rT))</code> integrated <code>Pⱼ = ½+1/π∫Re[e^(−iφlnK)f/(iφ)]dφ</code> · Greeks by CRN bump revaluation."
+    : "Merton price: <code>Σₙ e^(−λT)(λT)ⁿ/n! · BS(S,K,T,σₙ,rₙ)</code>, <code>σₙ² = σ²+nσⱼ²/T</code>, <code>rₙ = r−λk+n·ln(1+k)/T</code>, <code>k = e^(μⱼ+½σⱼ²)−1</code> · MC: <code>lnS_T = lnS₀+(r−λk−½σ²)T+σ√T·Z+ΣYᵢ</code> · Greeks by CRN bump revaluation.";
+}
+/* ============ Path simulators (seeded) ============ */
+function poissonKnuth(lamT){
+  if(lamT<=0) return 0;
+  const L = Math.exp(-lamT);
+  let k = 0, p = 1;
+  do{ k++; p *= RNG.uniform(); }while(p > L);
+  return k-1;
+}
+// One antithetic pair of terminal prices [legA, legB]; legs share every draw except flipped diffusion Z
+function drawPair(p){
+  if(model==="heston"){
+    const dt = p.T/HSTEP, sqdt = Math.sqrt(dt);
+    const cRho = Math.sqrt(Math.max(1-p.rho*p.rho,0));
+    let vA = p.sig*p.sig, vB = vA, lnA = Math.log(p.S0), lnB = lnA;
+    for(let s=0;s<HSTEP;s++){
+      const z1 = RNG.normal(), z2 = RNG.normal();
+      const vpA = Math.max(vA,0), vpB = Math.max(vB,0);
+      const sqA = Math.sqrt(vpA)*sqdt, sqB = Math.sqrt(vpB)*sqdt;
+      const w1A = z1*sqA, w1B = -z1*sqB;
+      const w2A = (p.rho*z1 + cRho*z2)*sqA, w2B = (-p.rho*z1 - cRho*z2)*sqB;
+      vA += p.kap*(p.th-vpA)*dt + p.xi*w2A;
+      vB += p.kap*(p.th-vpB)*dt + p.xi*w2B;
+      lnA += (p.r - 0.5*vpA)*dt + w1A;
+      lnB += (p.r - 0.5*vpB)*dt + w1B;
+    }
+    return [Math.exp(lnA), Math.exp(lnB)];
+  }
+  if(model==="merton"){
+    const k = mertonK(p.muJ,p.sigJ);
+    const nJ = poissonKnuth(p.lam*p.T);
+    let jumps = 0;
+    for(let j=0;j<nJ;j++) jumps += p.muJ + p.sigJ*RNG.normal();
+    const z = RNG.normal();
+    const base = (p.r - p.lam*k - 0.5*p.sig*p.sig)*p.T + jumps;
+    const dz = p.sig*Math.sqrt(p.T)*z;
+    return [p.S0*Math.exp(base+dz), p.S0*Math.exp(base-dz)];
+  }
+  const z = RNG.normal();
+  const base = (p.r-0.5*p.sig*p.sig)*p.T, dz = p.sig*Math.sqrt(p.T)*z;
+  return [p.S0*Math.exp(base+dz), p.S0*Math.exp(base-dz)];
+}
+// Single terminal price (antithetic OFF)
+function drawSingle(p){
+  if(model==="heston"){
+    const dt = p.T/HSTEP, sqdt = Math.sqrt(dt);
+    const cRho = Math.sqrt(Math.max(1-p.rho*p.rho,0));
+    let v = p.sig*p.sig, lns = Math.log(p.S0);
+    for(let s=0;s<HSTEP;s++){
+      const z1 = RNG.normal(), z2 = RNG.normal();
+      const vp = Math.max(v,0), sq = Math.sqrt(vp)*sqdt;
+      v += p.kap*(p.th-vp)*dt + p.xi*(p.rho*z1 + cRho*z2)*sq;
+      lns += (p.r - 0.5*vp)*dt + z1*sq;
+    }
+    return Math.exp(lns);
+  }
+  if(model==="merton"){
+    const k = mertonK(p.muJ,p.sigJ);
+    const nJ = poissonKnuth(p.lam*p.T);
+    let jumps = 0;
+    for(let j=0;j<nJ;j++) jumps += p.muJ + p.sigJ*RNG.normal();
+    const z = RNG.normal();
+    return p.S0*Math.exp((p.r - p.lam*k - 0.5*p.sig*p.sig)*p.T + p.sig*Math.sqrt(p.T)*z + jumps);
+  }
+  return p.S0*Math.exp((p.r-0.5*p.sig*p.sig)*p.T + p.sig*Math.sqrt(p.T)*RNG.normal());
+}
+/* ============ Fan paths (display, stepwise) ============ */
+function genFan(p){
+  const M = Math.min(p.N, MAXDRAW);
+  fanPaths = new Array(M); fanST = new Float64Array(M);
+  const dt = p.T/STEPS;
+  for(let m=0;m<M;m++){
+    const arr = new Float64Array(STEPS+1);
+    let s = p.S0; arr[0] = s;
+    if(model==="heston"){
+      const hdt = p.T/STEPS, sq = Math.sqrt(hdt);
+      const cRho = Math.sqrt(Math.max(1-p.rho*p.rho,0));
+      let v = p.sig*p.sig, lns = Math.log(s);
+      for(let k=1;k<=STEPS;k++){
+        const z1 = RNG.normal(), z2 = RNG.normal();
+        const vp = Math.max(v,0), sv = Math.sqrt(vp)*sq;
+        v += p.kap*(p.th-vp)*hdt + p.xi*(p.rho*z1+cRho*z2)*sv;
+        lns += (p.r-0.5*vp)*hdt + z1*sv;
+        s = Math.exp(lns); arr[k] = s;
+      }
+    } else {
+      const drift = model==="merton"
+        ? (p.r - p.lam*mertonK(p.muJ,p.sigJ) - 0.5*p.sig*p.sig)*dt
+        : (p.r - 0.5*p.sig*p.sig)*dt;
+      const vs = p.sig*Math.sqrt(dt);
+      for(let k=1;k<=STEPS;k++){
+        let lr = drift + vs*RNG.normal();
+        if(model==="merton" && RNG.uniform() < p.lam*dt) lr += p.muJ + p.sigJ*RNG.normal();
+        s = s*Math.exp(lr); arr[k] = s;
+      }
+    }
+    fanPaths[m] = arr; fanST[m] = s;
+  }
+}
+/* ============ Chunked engine (60fps-friendly, N to 200k) ============ */
+let eng = null;
+function benchPrice(p){
+  if(model==="gbm") return bsGreeks(p.S0,p.K,p.r,p.sig,p.T,isCall).price;
+  if(model==="heston") return hestonPrice(p.S0,p.K,p.r,p.T,p.kap,p.th,p.xi,p.rho,p.sig*p.sig,isCall);
+  return mertonPrice(p.S0,p.K,p.r,p.sig,p.T,p.lam,p.muJ,p.sigJ,isCall);
+}
+function resimulate(){
+  runId++;
+  const p = params();
+  RNG.setSeed(p.seed>>>0 || 1);
+  genFan(p);
+  benchLevel = benchPrice(p);
+  const targets = [];
+  for(let j=0;j<CONV_PTS;j++){
+    const n = Math.max(50, Math.round(50*Math.pow(p.N/50, j/(CONV_PTS-1))));
+    if(!targets.length || n>targets[targets.length-1]) targets.push(n);
+  }
+  eng = {my:runId, p, disc:Math.exp(-p.r*p.T), count:0, sum:0, sum2:0,
+    cSum:0, cSum2:0, cN:0, itm:0, ti:0, targets,
+    stride:Math.max(1,Math.floor(p.N/HIST_MAX)), stTmp:[],
+    convN:[], convMC:[], convSE:[], t0:performance.now(), done:false};
+  convN = eng.convN; convMC = eng.convMC; convSE = eng.convSE; stSample = eng.stTmp;
+  revealT0 = performance.now(); reveal = 0;
+  $("prog").style.width = "0%";
+  updateStats(null);
+  requestAnimationFrame(pump);
+}
+function pump(){
+  if(!eng || eng.my!==runId) return;
+  const e = eng, p = e.p, t0 = performance.now();
+  const perChunk = model==="heston" ? 1500 : 20000;
+  for(let c=0;c<perChunk && e.count< p.N;c++){
+    if(performance.now()-t0 > 12) break;
+    if(antithetic && e.count+1 < p.N){
+      const pr = drawPair(p);
+      const a = payoff(pr[0],p.K), b = payoff(pr[1],p.K);
+      const m = 0.5*(a+b);
+      e.sum += m; e.sum2 += m*m;
+      e.cSum += a+b; e.cSum2 += a*a+b*b; e.cN += 2;
+      if(a>0) e.itm++;
+      if(b>0) e.itm++;
+      e.count += 2;
+      if(e.stTmp.length<HIST_MAX && (e.count%e.stride<2)){ e.stTmp.push(pr[0]); if(e.stTmp.length<HIST_MAX) e.stTmp.push(pr[1]); }
+    } else {
+      const st = drawSingle(p);
+      const pf = payoff(st,p.K);
+      e.sum += pf; e.sum2 += pf*pf;
+      e.cSum += pf; e.cSum2 += pf*pf; e.cN++;
+      if(pf>0) e.itm++;
+      e.count++;
+      if(e.stTmp.length<HIST_MAX && e.count%e.stride===0) e.stTmp.push(st);
+    }
+    while(e.ti<e.targets.length && e.count>=e.targets[e.ti]){
+      const n = e.count, mean = e.sum/n;
+      const v = Math.max(e.sum2/n-mean*mean,0);
+      e.convN.push(n); e.convMC.push(e.disc*mean); e.convSE.push(e.disc*Math.sqrt(v/n));
+      e.ti++;
+    }
+  }
+  const frac = e.count/p.N;
+  $("prog").style.width = (100*frac).toFixed(1)+"%";
+  const n = Math.max(e.count,1), mean = e.sum/n;
+  mcPrice = e.disc*mean;
+  const v = Math.max(e.sum2/n-mean*mean,0);
+  stdErr = e.disc*Math.sqrt(v/n);
+  const cm = e.cSum/Math.max(e.cN,1);
+  const cv = Math.max(e.cSum2/Math.max(e.cN,1)-cm*cm,0);
+  crudeSE = e.disc*Math.sqrt(cv/Math.max(e.cN,1));
+  vrFactor = stdErr>0 ? (crudeSE*crudeSE)/(stdErr*stdErr) : 1;
+  itmProb = e.itm/n;
+  updateStats(null);
+  if(e.count < p.N){ requestAnimationFrame(pump); return; }
+  e.done = true;
+  lastMs = performance.now()-e.t0;
+  pathsPerSec = Math.round(p.N/(lastMs/1000));
+  updateStats(bumpGreeks(p));
+}
+/* ============ CRN bump Greeks (Heston/Merton); GBM uses closed form ============ */
+function mcPriceSeed(p, N){
+  RNG.setSeed(p.seed>>>0 || 1);
+  const disc = Math.exp(-p.r*p.T);
+  let s = 0;
+  if(antithetic){
+    const pairs = Math.floor(N/2);
+    for(let i=0;i<pairs;i++){ const pr = drawPair(p); s += 0.5*(payoff(pr[0],p.K)+payoff(pr[1],p.K)); }
+    let legs = pairs*2, total = s*2; // pair means → leg sums
+    if(N%2){ total += payoff(drawSingle(p),p.K); legs++; }
+    return disc*total/legs;
+  }
+  for(let i=0;i<N;i++) s += payoff(drawSingle(p),p.K);
+  return disc*s/N;
+}
+function bumpGreeks(p){
+  if(model==="gbm"){
+    const g = bsGreeks(p.S0,p.K,p.r,p.sig,p.T,isCall);
+    $("greekNote").textContent = "Closed-form Greeks";
+    return g;
+  }
+  const N2 = Math.min(p.N, BUMP_N);
+  const P = q => mcPriceSeed(q, N2);
+  const hS = Math.max(p.S0*0.01, 0.5);
+  const qU = Object.assign({}, p, {S0:p.S0+hS}), qD = Object.assign({}, p, {S0:p.S0-hS});
+  const pU = P(qU), pM = P(p), pD = P(qD);
+  const delta = (pU-pD)/(2*hS);
+  const gamma = (pU-2*pM+pD)/(hS*hS);
+  const hV = 0.01;
+  const vU = P(Object.assign({}, p, {sig:p.sig+hV})), vD = P(Object.assign({}, p, {sig:Math.max(p.sig-hV,0.01)}));
+  const vega = (vU-vD)/(2*hV)*0.01;
+  const hT = Math.min(1/365*7, p.T/4);
+  const tU = P(Object.assign({}, p, {T:p.T+hT})), tD = p.T-hT>1e-4 ? P(Object.assign({}, p, {T:p.T-hT})) : pM;
+  const theta = (p.T-hT>1e-4 ? (tU-tD)/(2*hT) : (tU-pM)/hT)/365;
+  const hR = 0.005;
+  const rU = P(Object.assign({}, p, {r:p.r+hR})), rD = P(Object.assign({}, p, {r:Math.max(p.r-hR,0)}));
+  const rho = (rU-rD)/(2*hR)*0.01;
+  $("greekNote").textContent = "MC bump Greeks · CRN seed "+p.seed+" · N="+N2.toLocaleString("en-US");
+  return {price:pM, delta, gamma, vega, theta, rho};
+}
+function updateStats(g){
+  if(!g) g = model==="gbm"
+    ? bsGreeks(params().S0,params().K,params().r,params().sig,params().T,isCall)
+    : {delta:NaN,gamma:NaN,vega:NaN,theta:NaN,rho:NaN};
+  if(model!=="gbm" && !isFinite(g.delta)) $("greekNote").textContent = "Greeks arrive when the run completes";
+  const seN = stdErr>0 ? (mcPrice-benchLevel)/stdErr : 0;
+  $("mcPrice").textContent = "$"+fmt(mcPrice);
+  $("benchPrice").textContent = "$"+fmt(benchLevel);
+  $("sMc").textContent = "$"+fmt(mcPrice);
+  $("sAnal").textContent = "$"+fmt(benchLevel);
+  const gapEl = $("gap");
+  gapEl.textContent = (seN>=0?"+":"")+seN.toFixed(2)+" SE";
+  gapEl.className = Math.abs(seN) < 2 ? "good" : "warn";
+  $("se").textContent = "±$"+fmt(stdErr,3);
+  $("ci").textContent = "$"+fmt(mcPrice-1.96*stdErr)+" – $"+fmt(mcPrice+1.96*stdErr);
+  $("itm").textContent = (itmProb*100).toFixed(1)+"%";
+  const f3 = v => isFinite(v) ? v.toFixed(3) : "…";
+  const f4 = v => isFinite(v) ? v.toFixed(4) : "…";
+  $("delta").textContent = f3(g.delta);
+  $("gamma").textContent = f4(g.gamma);
+  $("vega").textContent = f3(g.vega);
+  $("thetaG").textContent = f4(g.theta);
+  $("rhoG").textContent = f3(g.rho);
+  $("sVR").textContent = antithetic ? "×"+vrFactor.toFixed(2) : "off";
+  let drawn = 0;
+  const {K} = params();
+  for(let m=0;m<fanST.length;m++){ if(isCall ? fanST[m]>K : fanST[m]<K) drawn++; }
+  $("sItm").textContent = drawn+" / "+fanST.length;
+  $("sN").textContent = fanST.length.toLocaleString()+" / "+params().N.toLocaleString();
+  $("perf").textContent = eng && eng.done
+    ? "Priced "+params().N.toLocaleString()+" paths in "+lastMs.toFixed(0)+" ms ("+pathsPerSec.toLocaleString()+" paths/s) · seed "+params().seed+" · zero deps."
+    : "Simulating "+params().N.toLocaleString()+" paths… (UI stays live)";
+}
+/* ============ Canvases ============ */
+const fan = $("fan"), conv = $("conv"), hist = $("hist");
+const fctx = fan.getContext("2d"), cctx = conv.getContext("2d"), hctx = hist.getContext("2d");
+function fitCanvas(cv){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const r = cv.getBoundingClientRect();
+  const w = Math.max(50, Math.round(r.width*dpr)), h = Math.max(50, Math.round(r.height*dpr));
+  if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+  return {w,h,dpr};
+}
+function priceRange(){
+  const {S0,K} = params();
+  let lo = Math.min(S0,K), hi = Math.max(S0,K);
+  for(let m=0;m<fanPaths.length;m++){ const a=fanPaths[m];
+    for(let k=0;k<=STEPS;k+=4){ const v=a[k]; if(v<lo)lo=v; if(v>hi)hi=v; } }
+  const pad = Math.max((hi-lo)*0.12, S0*0.03, 1e-6);
+  return {lo:Math.max(lo-pad,0), hi:hi+pad};
+}
+function strikeY(lo,hi,H,padT,padB){ const {K}=params(); return padT + (1-(K-lo)/(hi-lo))*(H-padT-padB); }
+function drawFan(){
+  const {w,h} = fitCanvas(fan);
+  const padL=46,padR=10,padT=12,padB=22;
+  const {S0} = params();
+  const {lo,hi} = priceRange();
+  const X = k => padL + (k/STEPS)*(w-padL-padR);
+  const Y = v => padT + (1-(v-lo)/(hi-lo))*(h-padT-padB);
+  fctx.clearRect(0,0,w,h);
+  fctx.font = `${10*(Math.min(window.devicePixelRatio||1,2))}px system-ui,sans-serif`;
+  fctx.lineWidth = 1;
+  for(let i=0;i<=4;i++){
+    const v = lo+(hi-lo)*i/4, y = Y(v);
+    fctx.strokeStyle = "rgba(38,48,86,.8)";
+    fctx.beginPath(); fctx.moveTo(padL,y); fctx.lineTo(w-padR,y); fctx.stroke();
+    fctx.fillStyle = "#9aa6c7"; fctx.textAlign = "left";
+    fctx.fillText("$"+Math.round(v), 4, y+3);
+  }
+  fctx.textAlign = "center";
+  ["0","T/2","T"].forEach((lb,i)=>{ fctx.fillStyle="#9aa6c7"; fctx.fillText(lb, padL+(w-padL-padR)*i/2, h-6); });
+  const upto = Math.max(2, Math.floor(reveal*STEPS));
+  const K = params().K;
+  for(let m=0;m<fanPaths.length;m++){
+    const a = fanPaths[m];
+    const itm = isCall ? fanST[m]>K : fanST[m]<K;
+    fctx.strokeStyle = itm ? "rgba(52,211,153,.42)" : "rgba(120,135,175,.20)";
+    fctx.lineWidth = itm ? 1.2 : 1;
+    fctx.beginPath();
+    fctx.moveTo(X(0), Y(a[0]));
+    const lim = Math.min(upto, STEPS);
+    for(let k=1;k<=lim;k++) fctx.lineTo(X(k), Y(a[k]));
+    fctx.stroke();
+  }
+  fctx.fillStyle = "#eef1fd";
+  fctx.beginPath(); fctx.arc(X(0), Y(S0), 3.2, 0, 7); fctx.fill();
+  const ky = strikeY(lo,hi,h,padT,padB);
+  fctx.save();
+  fctx.strokeStyle = "#ffc857"; fctx.lineWidth = 1.6; fctx.setLineDash([7,5]);
+  fctx.beginPath(); fctx.moveTo(padL,ky); fctx.lineTo(w-padR,ky); fctx.stroke();
+  fctx.restore();
+  fctx.fillStyle = "#ffc857"; fctx.textAlign = "right";
+  fctx.fillText("K=$"+Math.round(K)+" ◕", w-padR-4, ky-5);
+  fan._geom = {padL,padR,padT,padB,lo,hi,w,h};
+}
+function drawConv(){
+  const {w,h} = fitCanvas(conv);
+  const padL=52,padR=12,padT=12,padB=22;
+  cctx.clearRect(0,0,w,h);
+  if(!convN.length) return;
+  let lo = benchLevel, hi = benchLevel;
+  convMC.forEach((v,i)=>{
+    const s2 = convSE[i]||0;
+    if(v-2*s2<lo)lo=v-2*s2; if(v+2*s2>hi)hi=v+2*s2;
+  });
+  const pad = Math.max((hi-lo)*0.25, Math.abs(benchLevel)*0.02, 0.05);
+  lo-=pad; hi+=pad;
+  const lx0=Math.log10(convN[0]), lx1=Math.log10(Math.max(convN[convN.length-1],convN[0]+1));
+  const X = n => padL + (Math.log10(n)-lx0)/Math.max(lx1-lx0,1e-9)*(w-padL-padR);
+  const Y = v => padT + (1-(v-lo)/(hi-lo))*(h-padT-padB);
+  cctx.font = `${10*(Math.min(window.devicePixelRatio||1,2))}px system-ui,sans-serif`;
+  for(let i=0;i<=3;i++){
+    const v=lo+(hi-lo)*i/3, y=Y(v);
+    cctx.strokeStyle="rgba(38,48,86,.8)";
+    cctx.beginPath(); cctx.moveTo(padL,y); cctx.lineTo(w-padR,y); cctx.stroke();
+    cctx.fillStyle="#9aa6c7"; cctx.textAlign="left"; cctx.fillText("$"+v.toFixed(2),4,y+3);
+  }
+  cctx.fillStyle="#9aa6c7"; cctx.textAlign="center";
+  cctx.fillText(convN[0].toLocaleString(), padL, h-6);
+  cctx.fillText(convN[convN.length-1].toLocaleString(), w-padR, h-6);
+  // ±2 SE band
+  if(convN.length>1){
+    cctx.beginPath();
+    convN.forEach((n,i)=>{ const x=X(n),y=Y(convMC[i]+2*(convSE[i]||0)); i?cctx.lineTo(x,y):cctx.moveTo(x,y); });
+    for(let i=convN.length-1;i>=0;i--){ cctx.lineTo(X(convN[i]), Y(convMC[i]-2*(convSE[i]||0))); }
+    cctx.closePath();
+    cctx.fillStyle = "rgba(110,231,183,.10)"; cctx.fill();
+  }
+  cctx.save(); cctx.strokeStyle="#7aa2ff"; cctx.lineWidth=1.6; cctx.setLineDash([6,4]);
+  cctx.beginPath(); cctx.moveTo(padL,Y(benchLevel)); cctx.lineTo(w-padR,Y(benchLevel)); cctx.stroke(); cctx.restore();
+  cctx.fillStyle="#7aa2ff"; cctx.textAlign="right"; cctx.fillText(benchName+" $"+benchLevel.toFixed(2), w-padR-4, Y(benchLevel)-5);
+  cctx.strokeStyle="#6ee7b7"; cctx.lineWidth=1.8;
+  cctx.beginPath();
+  convN.forEach((n,i)=>{ const x=X(n),y=Y(convMC[i]); i?cctx.lineTo(x,y):cctx.moveTo(x,y); });
+  cctx.stroke();
+  cctx.fillStyle="#6ee7b7"; cctx.textAlign="right";
+  cctx.fillText("MC $"+convMC[convMC.length-1].toFixed(2), w-padR-4, Y(convMC[convMC.length-1])+13);
+}
+function drawHist(){
+  const {w,h} = fitCanvas(hist);
+  const padL=46,padR=12,padT=12,padB=22;
+  hctx.clearRect(0,0,w,h);
+  hctx.font = `${10*(Math.min(window.devicePixelRatio||1,2))}px system-ui,sans-serif`;
+  if(!stSample.length) return;
+  const {S0,K,r,sig,T} = params();
+  let lo=Math.min(S0,K), hi=Math.max(S0,K);
+  stSample.forEach(v=>{ if(v<lo)lo=v; if(v>hi)hi=v; });
+  const span = Math.max(hi-lo,1e-9);
+  lo -= span*0.04; hi += span*0.04;
+  const NB = 48, bw = (hi-lo)/NB, counts = new Array(NB).fill(0);
+  stSample.forEach(v=>{ let b = Math.floor((v-lo)/bw); if(b<0)b=0; if(b>=NB)b=NB-1; counts[b]++; });
+  const cmax = Math.max(...counts,1);
+  const X = v => padL + (v-lo)/(hi-lo)*(w-padL-padR);
+  const Y = c => padT + (1-c/cmax)*(h-padT-padB);
+  hctx.fillStyle = "rgba(122,162,255,.55)";
+  for(let b=0;b<NB;b++){
+    const x0 = padL + b/NB*(w-padL-padR);
+    hctx.fillRect(x0+0.5, Y(counts[b]), (w-padL-padR)/NB-1, h-padB-Y(counts[b]));
+  }
+  hctx.fillStyle = "#9aa6c7"; hctx.textAlign = "left";
+  hctx.fillText("$"+Math.round(lo), 4, h-8);
+  hctx.textAlign = "right";
+  hctx.fillText("$"+Math.round(hi), w-4, h-8);
+  // GBM exact lognormal overlay
+  if(model==="gbm"){
+    const mu = Math.log(S0)+(r-0.5*sig*sig)*T, sd = sig*Math.sqrt(T);
+    const scale = stSample.length*bw;
+    hctx.strokeStyle = "#6ee7b7"; hctx.lineWidth = 2;
+    hctx.beginPath();
+    for(let i=0;i<=120;i++){
+      const v = lo+(hi-lo)*i/120;
+      const d = (Math.log(Math.max(v,1e-9))-mu)/sd;
+      const pdf = Math.exp(-0.5*d*d)/(v*sd*SQRT2PI)*scale;
+      const x = X(v), y = Y(pdf);
+      i?hctx.lineTo(x,y):hctx.moveTo(x,y);
+    }
+    hctx.stroke();
+  }
+  const kx = X(Math.min(Math.max(K,lo),hi));
+  hctx.save(); hctx.strokeStyle = "#ffc857"; hctx.lineWidth = 1.6; hctx.setLineDash([7,5]);
+  hctx.beginPath(); hctx.moveTo(kx,padT); hctx.lineTo(kx,h-padB); hctx.stroke(); hctx.restore();
+  hctx.fillStyle = "#ffc857"; hctx.textAlign = kx>w-60 ? "right" : "left";
+  hctx.fillText("K=$"+Math.round(K), kx+(kx>w-60?-4:4), padT+10);
+}
+/* ============ Main loop (60fps reveal + fps meter) ============ */
+let lastT = performance.now(), fpsT = 0;
+function loop(now){
+  const dtms = now-lastT; lastT = now;
+  if(dtms>0) fpsEMA += ((1000/Math.max(dtms,1e-3))-fpsEMA)*0.05;
+  if(reveal<1){ reveal = Math.min(1,(now-revealT0)/1100); }
+  drawFan(); drawConv(); drawHist();
+  if(now-fpsT>500){ $("fps").textContent = "· "+Math.round(fpsEMA)+" fps"; fpsT=now; }
+  requestAnimationFrame(loop);
+}
+/* ============ Strike dragging ============ */
+function fanPos(e){
+  const r = fan.getBoundingClientRect();
+  const c = e.touches ? e.touches[0] : e;
+  return {x:c.clientX-r.left, y:c.clientY-r.top, w:r.width, h:r.height};
+}
+function kyFromEvent(e){
+  const g = fan._geom; if(!g) return null;
+  const p = fanPos(e);
+  const {padT,padB,lo,hi,h} = g;
+  const frac = 1-(p.y*(g.h/p.h)-padT)/(h-padT-padB);
+  return lo + frac*(hi-lo);
+}
+fan.addEventListener("mousedown", e=>{
+  const g = fan._geom; if(!g) return;
+  const p = fanPos(e);
+  const dpr = Math.min(window.devicePixelRatio||1,2);
+  const kyCss = strikeY(g.lo,g.hi,g.h,g.padT,g.padB)/dpr;
+  if(Math.abs(p.y-kyCss)<12){ draggingK=true; e.preventDefault(); }
+});
+window.addEventListener("mousemove", e=>{
+  if(!draggingK) return;
+  const K = kyFromEvent(e);
+  if(K==null) return;
+  els.strike.value = Math.max(10,Math.min(300,Math.round(K)));
+  syncLabels(); scheduleResim();
+});
+window.addEventListener("mouseup", ()=> draggingK=false);
+fan.addEventListener("touchstart", e=>{
+  const g = fan._geom; if(!g) return;
+  const p = fanPos(e);
+  const dpr = Math.min(window.devicePixelRatio||1,2);
+  const kyCss = strikeY(g.lo,g.hi,g.h,g.padT,g.padB)/dpr;
+  if(Math.abs(p.y-kyCss)<16){ draggingK=true; e.preventDefault(); }
+},{passive:false});
+fan.addEventListener("touchmove", e=>{
+  if(!draggingK) return;
+  const K = kyFromEvent(e);
+  if(K==null) return;
+  els.strike.value = Math.max(10,Math.min(300,Math.round(K)));
+  syncLabels(); scheduleResim();
+  e.preventDefault();
+},{passive:false});
+fan.addEventListener("touchend", ()=> draggingK=false);
+/* ============ Wiring ============ */
+let pending = null;
+function scheduleResim(){
+  syncLabels();
+  if(pending) return;
+  pending = requestAnimationFrame(()=>{ pending=null; resimulate(); });
+}
+Object.values(els).forEach(el=> el.addEventListener("input", scheduleResim));
+function setType(call){
+  isCall = call;
+  $("callBtn").setAttribute("aria-pressed", String(call));
+  $("putBtn").setAttribute("aria-pressed", String(!call));
+  syncLabels(); resimulate();
+}
+$("callBtn").addEventListener("click", ()=> setType(true));
+$("putBtn").addEventListener("click", ()=> setType(false));
+function setModel(m){
+  model = m;
+  $("modelGBM").setAttribute("aria-pressed", String(m==="gbm"));
+  $("modelHeston").setAttribute("aria-pressed", String(m==="heston"));
+  $("modelMerton").setAttribute("aria-pressed", String(m==="merton"));
+  syncLabels(); resimulate();
+}
+$("modelGBM").addEventListener("click", ()=> setModel("gbm"));
+$("modelHeston").addEventListener("click", ()=> setModel("heston"));
+$("modelMerton").addEventListener("click", ()=> setModel("merton"));
+function setAnti(on){
+  antithetic = on;
+  $("antiOn").setAttribute("aria-pressed", String(on));
+  $("antiOff").setAttribute("aria-pressed", String(!on));
+  syncLabels(); resimulate();
+}
+$("antiOn").addEventListener("click", ()=> setAnti(true));
+$("antiOff").addEventListener("click", ()=> setAnti(false));
+$("dice").addEventListener("click", ()=>{
+  els.seed.value = 1+Math.floor(Math.random()*999999);
+  scheduleResim();
+});
+const PRESETS = {
+  bluechip:  {model:"gbm",    S0:100, K:100, sig:0.20, r:0.05, T:1},
+  meme:      {model:"gbm",    S0:100, K:150, sig:0.90, r:0.05, T:0.5},
+  crash:     {model:"merton", S0:100, K:100, sig:0.20, r:0.03, T:1, lam:0.8, muJ:-0.12, sigJ:0.25},
+  volcluster:{model:"heston", S0:100, K:100, sig:0.30, r:0.04, T:1, kap:2, th:0.09, xi:0.6, rho:-0.6}
+};
+document.querySelectorAll("[data-preset]").forEach(btn=> btn.addEventListener("click", ()=>{
+  const q = PRESETS[btn.dataset.preset]; if(!q) return;
+  setModelSilent(q.model);
+  els.spot.value = q.S0; els.strike.value = q.K; els.vol.value = q.sig;
+  els.rate.value = q.r; els.mat.value = q.T;
+  if(q.lam!==undefined){ els.lambda.value = q.lam; els.muJ.value = q.muJ; els.sigJ.value = q.sigJ; }
+  if(q.kap!==undefined){ els.kappa.value = q.kap; els.theta.value = Math.sqrt(q.th); els.xi.value = q.xi; els.rho.value = q.rho; }
+  syncLabels(); resimulate();
+}));
+function setModelSilent(m){
+  model = m;
+  $("modelGBM").setAttribute("aria-pressed", String(m==="gbm"));
+  $("modelHeston").setAttribute("aria-pressed", String(m==="heston"));
+  $("modelMerton").setAttribute("aria-pressed", String(m==="merton"));
+}
+$("resim").addEventListener("click", resimulate);
+window.addEventListener("resize", ()=>{ drawFan(); drawConv(); drawHist(); });
+syncLabels(); resimulate();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
