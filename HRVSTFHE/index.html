@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRVSTFHE — Encrypted Inference Visualizer</title>
+<meta name="description" content="From-scratch RNS-CKKS homomorphic encryption running a noise-aware MLP on two spirals — fully encrypted inference, visualized. Pure Canvas + vanilla JS, zero dependencies.">
+<style>
+:root{color-scheme:dark;--bg:#080c1a;--card:#121832;--card2:#0e1430;--line:#263056;--txt:#eef1fd;--mut:#9aa6c7;--acc:#6ee7b7;--acc2:#7aa2ff;--good:#51e08c;--warn:#ffc857;--bad:#ff6b6b;--put:#f472b6}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--txt);line-height:1.6}
+a{color:var(--acc)}
+.topbar{border-bottom:1px solid var(--line);background:radial-gradient(900px 300px at 15% 0%,#27408b55,transparent),var(--bg);position:sticky;top:0;z-index:10}
+.topbar-inner{max-width:1280px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{font-weight:800;letter-spacing:-.3px;font-size:18px;text-decoration:none;color:var(--txt)}
+.brand span{color:var(--acc)}
+.topbar-inner .sub{color:var(--mut);font-size:13px;margin:0}
+.topbar-inner .spacer{flex:1}
+.btn{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#131c38;color:var(--txt);padding:8px 14px;font-size:13.5px;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--acc)}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 20px 40px}
+.layout{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.panel{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel section{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:#ffffff05}
+.panel section h2{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mut);margin:0 0 8px}
+.row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.row label{flex:0 0 auto;min-width:118px;color:var(--mut);font-size:12.5px}
+.row output{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--acc);font-size:12.5px;min-width:76px;text-align:right}
+input[type=range]{flex:1 1 90px;min-width:80px;accent-color:var(--acc)}
+.seg{display:flex;gap:8px;margin-bottom:8px}
+.seg button{flex:1;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#131c38;color:var(--mut);padding:8px 4px;font-size:12.5px;font-weight:600}
+.seg button[aria-pressed="true"]{border-color:var(--acc);color:#04121a;background:var(--acc)}
+.note{font-size:12px;color:var(--mut);margin:6px 0 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-variant-numeric:tabular-nums;font-size:13px}
+.kv dt{color:var(--mut);margin:0}.kv dd{margin:0;text-align:right}
+.kv dd.good{color:var(--good)}.kv dd.warn{color:var(--warn)}
+.main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.card h2{margin:0 0 2px;font-size:17px;letter-spacing:-.3px}
+.card p.hint{margin:0 0 10px;color:var(--mut);font-size:13px}
+canvas.chart{width:100%;display:block;border:1px solid var(--line);border-radius:12px;background:#05081a;touch-action:none}
+#cSlots{height:190px}#cCoeffs{height:190px}#cBits{height:200px}#cCheb{height:260px}#cProbs{height:220px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.duo figure{margin:0;min-width:0}.duo figcaption{font-size:12.5px;color:var(--mut);margin:6px 0 8px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:22px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#ffffff04}
+.stat small{color:var(--mut);font-size:11.5px;display:block}
+.stat b{font-size:16px;font-variant-numeric:tabular-nums}
+.stat b.mc{color:var(--acc)}.stat b.bs{color:var(--acc2)}.stat b.vr{color:var(--warn)}
+.formula{font-size:12.5px;color:var(--mut);background:#0a0f24;border:1px solid var(--line);border-radius:12px;padding:12px 14px;overflow:auto}
+.formula code{color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+table.num{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;margin-top:8px}
+table.num th,table.num td{border:1px solid var(--line);padding:5px 8px;text-align:right}
+table.num th{color:var(--mut);font-weight:600;background:#ffffff04}
+table.num td:first-child,table.num th:first-child{text-align:left}
+footer{color:var(--mut);font-size:13px;padding:18px 0 0}
+@media (max-width:900px){.layout{grid-template-columns:1fr}.duo{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-inner">
+<a class="brand" href="../">◍ HRVST<span>FHE</span></a>
+<p class="sub">RNS-CKKS from scratch · encrypted MLP on two spirals · vanilla JS, zero deps</p>
+<span class="spacer"></span>
+<a class="btn" href="../">← Collection</a>
+<a class="btn" href="https://github.com/jio32-af/HRVSTCollection">GitHub ↗</a>
+</div></div>
+
+<div class="wrap"><div class="layout">
+<aside class="panel" aria-label="Controls">
+  <section>
+    <h2>Decrypted sample</h2>
+    <div class="row"><label for="sample">Test sample</label><input id="sample" type="range" min="0" max="7" step="1" value="0"><output id="sampleVal" for="sample">#0 · y=0</output></div>
+    <p class="note">8 held-out spiral points, plaintext vs encrypted logits from <code>nn_results.json</code>. Softmax is computed live in this page.</p>
+  </section>
+  <section>
+    <h2>Ciphertext limb</h2>
+    <div class="seg" role="group" aria-label="Ciphertext component">
+      <button id="limbC0" aria-pressed="true">c₀ limb 0</button>
+      <button id="limbC1" aria-pressed="false">c₁ limb 0</button>
+    </div>
+    <p class="note">First 16 of 1024 coefficients, centered mod q₀. Uniform-looking = IND-CPA randomness; decrypts exactly (panel 1, right).</p>
+  </section>
+  <section>
+    <h2>Run facts</h2>
+    <dl class="kv">
+      <dt>Scheme</dt><dd>RNS-CKKS, N=1024</dd>
+      <dt>Chain</dt><dd>4 limbs · L=3 levels</dd>
+      <dt>MLP</dt><dd id="archKv">2 → 8 → 8 → 2</dd>
+      <dt>Train acc</dt><dd class="good" id="trainAcc">—</dd>
+      <dt>Encrypted acc (64)</dt><dd class="good" id="encAcc">—</dd>
+      <dt>Cheb max err</dt><dd class="warn" id="chebErr">—</dd>
+      <dt>Loss 1st → last</dt><dd id="lossKv">—</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Seeds (deterministic)</h2>
+    <p class="note" id="seeds">—</p>
+  </section>
+  <section>
+    <h2>How it works</h2>
+    <p class="note">SIMD diagonal (Halevi–Shoup) matvec on slot rotations, degree-4 Chebyshev GELU, one decrypt/re-encrypt refresh standing in for bootstrapping (the L=3 chain cannot bootstrap). Python engine: <code>ckks.py</code> + <code>nn.py</code>, stdlib only.</p>
+  </section>
+</aside>
+
+<div class="main">
+  <div class="card">
+    <h2>1 · Plaintext slots vs ciphertext coefficients</h2>
+    <p class="hint">Left: the 8 meaningful slots (rest are zero padding). Right: raw encrypted polynomial — same data, visually uniform. Decrypts back exactly.</p>
+    <div class="duo">
+      <figure><figcaption>Plaintext slot values (decrypted: <span id="decNote">exact</span>)</figcaption><canvas id="cSlots" class="chart" aria-label="Plaintext slot values bar chart"></canvas></figure>
+      <figure><figcaption id="coeffCap">c₀ limb-0 coefficients, centered mod q₀</figcaption><canvas id="cCoeffs" class="chart" aria-label="Ciphertext coefficients bar chart"></canvas></figure>
+    </div>
+    <div class="legend">
+      <span><i style="background:#6ee7b7"></i>slot value</span>
+      <span><i style="background:#7aa2ff"></i>ciphertext coeff ÷ q₀</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>2 · Bits of precision, layer by layer</h2>
+    <p class="hint">Fixed-point precision surviving each encrypted stage, from the Stage-2 engine report. Activations cost a level each; the final linear layer is range-matched to fit the level-1 modulus.</p>
+    <canvas id="cBits" class="chart" aria-label="Per-layer precision bar chart"></canvas>
+    <table class="num" id="bitsTable" aria-label="Per-layer precision numbers"></table>
+  </div>
+  <div class="card">
+    <h2>3 · Chebyshev(4) vs true GELU on [−4, 4]</h2>
+    <p class="hint">The degree-4 interpolant the encrypted net actually evaluates, against exact GELU. Same weights run in plaintext and ciphertext, so this curve is the whole activation gap.</p>
+    <canvas id="cCheb" class="chart" aria-label="Chebyshev versus GELU error curve"></canvas>
+    <div class="legend">
+      <span><i style="background:#6ee7b7"></i>true GELU</span>
+      <span><i style="background:#7aa2ff"></i>Chebyshev(4)</span>
+      <span><i style="background:#ff6b6b"></i>|error| (normalized)</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>4 · Decrypted output class probabilities</h2>
+    <p class="hint">Softmax of plaintext vs decrypted logits for the selected test sample. Use the slider to step through all 8.</p>
+    <canvas id="cProbs" class="chart" aria-label="Class probability grouped bar chart"></canvas>
+    <div class="stats">
+      <div class="stat"><small>True label</small><b id="pTrue">—</b></div>
+      <div class="stat"><small>Plain predicts</small><b class="mc" id="pPlain">—</b></div>
+      <div class="stat"><small>Encrypted predicts</small><b class="bs" id="pEnc">—</b></div>
+      <div class="stat"><small>|Δ logit₀|</small><b class="vr" id="pGap">—</b></div>
+    </div>
+  </div>
+  <div class="formula" id="formulas">RNS-CKKS: ring <code>R = Z_Q[X]/(X^1024+1)</code>, 512 slots, chain of four ~60-bit NTT primes (L=3 levels) · scale <code>S₀ = 2^36</code> · Chebyshev(4) GELU monomials <code>[0, 0.5, 0.256437, 0, −0.0086389]</code> · noise-aware training σ=0.01, Adam lr=0.01, 400 epochs · all randomness from splitmix64 seeds, bit-identical reruns.</div>
+  <script>
+"use strict";
+/* ============ Real Stage-2 engine numbers (embedded, not invented) ============
+   Ciphertext coefficients: fresh RNSContext + keygen(seed 20260704) +
+   encrypt(seed 20260705) of the 8-slot vector below at scale 2^36 (rerun of
+   ckks.py API: RNSContext / Codec / keygen / encode_plaintext / encrypt).
+   Everything else: nn_results.json from `python3 nn.py train`
+   (arch 2->8->8->2, seeds 20260701..20260709). */
+const DATA = {
+  slots: [0.5, -0.25, 1.0, -1.5, 0.0, 2.0, -2.0, 0.125],
+  decrypted: [0.5, -0.25, 1.0, -1.5, -0.0, 2.0, -2.0, 0.125],
+  q0: 1152921504606830593,
+  c0: [204427936613421777, 46207161788653958, 626686066423408986, 754966691067016546, 90954398389470928, 894671858507945912, 141206905780009583, 172162432955992018, 684040802407710205, 1027335069143765839, 1013827837259800548, 920628373073060127, 986394471079388594, 1025143685339071064, 1016491895501838735, 973534710581142086],
+  c1: [949156443357829327, 260182438539257060, 855284531689905980, 890084764000880244, 100317245653319266, 863703584170804248, 510915379987776781, 301831237763037297, 577385494708024207, 287509335423300454, 909436047658677368, 356578053439154197, 948662884546517033, 637565754441676435, 421892026825525171, 851412748560743337],
+  bits: {act1: 7.0709282221223875, act2: 5.02663593504925, logits: 5.00976116241805},
+  peak: {act1: 3.2553307706977894, act2: 34.82924905806876, logits: 59.8570442608025},
+  err: {act1: 0.024212165358996174, act2: 1.0685034214311457, logits: 1.857919472812263},
+  chebMaxErr: 0.1222625455450956,
+  chebMono: [0.0, 0.5, 0.2564370406061348, 0.0, -0.008638873974447781],
+  train: {n: 320, epochs: 400, lossFirst: 0.6956222517560846, lossLast: 0.0008902511745701662, acc: 1.0},
+  test: {n: 80, plainAcc: 1.0, subsetN: 64, subsetPlainAcc: 1.0, subsetEncAcc: 1.0},
+  seeds: {data: 20260701, init: 20260702, noise: 20260703, key: 20260704, enc: 20260705, rlk: 20260706, rot3: 20260707, rot1: 20260708, refresh: 20260709},
+  samples: [
+    {y: 0, plain: [1.0786867778490734, -7.145786031152547], enc: [1.257265259459001, -7.314288117191664]},
+    {y: 1, plain: [-5.2855833183071725, 6.060763809932972], enc: [-5.21506337714314, 5.985255283484457]},
+    {y: 1, plain: [-12.705646899520588, 13.056681672491614], enc: [-12.702642647961843, 13.049385702237018]},
+    {y: 1, plain: [-3.6505479920990043, 4.52261326437364], enc: [-3.6295812853932676, 4.495545702646183]},
+    {y: 1, plain: [-7.961728597230112, 4.135465963593747], enc: [-7.888751678630571, 4.07017989557529]},
+    {y: 0, plain: [12.145386192612866, -18.316822651981525], enc: [12.69065489099894, -18.895098038325422]},
+    {y: 1, plain: [-6.102441338804909, 3.3345197302622873], enc: [-6.078770272207241, 3.312845025109744]},
+    {y: 0, plain: [3.6038709159394924, -3.942585670853723], enc: [3.593863545163198, -3.9364576512387854]}
+  ],
+  cheb: {"xs": [-4.0, -3.8, -3.6, -3.4, -3.2, -3.0, -2.8, -2.6, -2.4, -2.2, -2.0, -1.8, -1.6, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0], "gelu": [-0.000127, -0.000275, -0.000573, -0.001146, -0.002199, -0.00405, -0.007154, -0.012119, -0.019674, -0.030588, -0.0455, -0.064675, -0.087679, -0.113059, -0.138084, -0.158655, -0.169484, -0.164552, -0.137831, -0.084148, 0.0, 0.115852, 0.262169, 0.435448, 0.630516, 0.841345, 1.061916, 1.286941, 1.512321, 1.735325, 1.9545, 2.169412, 2.380326, 2.587881, 2.792846, 2.99595, 3.197801, 3.398854, 3.599427, 3.799725, 3.999873], "poly": [-0.108559, 0.001628, 0.072425, 0.109968, 0.120064, 0.108185, 0.079473, 0.038739, -0.00954, -0.061216, -0.112474, -0.159831, -0.200137, -0.23057, -0.248644, -0.252202, -0.239419, -0.208802, -0.159191, -0.089756, 0.0, 0.110244, 0.240809, 0.391198, 0.560581, 0.747798, 0.951356, 1.16943, 1.399863, 1.640169, 1.887526, 2.138784, 2.39046, 2.638739, 2.879473, 3.108185, 3.320064, 3.509968, 3.672425, 3.801628, 3.891441]}
+};
+
+/* ============ Canvas helpers (HiDPI, zero deps) ============ */
+function fit(cv, hCss){
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(50, Math.round(r.width)), h = Math.round(hCss || r.height || 200);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {g, w, h};
+}
+function axes(g, w, h, pad){
+  g.strokeStyle = "#263056"; g.lineWidth = 1;
+  g.strokeRect(pad.l + .5, pad.t + .5, w - pad.l - pad.r, h - pad.t - pad.b);
+}
+function bars(cv, vals, color, fmt){
+  const {g, w, h} = fit(cv, parseFloat(getComputedStyle(cv).height) || 190);
+  const pad = {l: 44, r: 10, t: 10, b: 22};
+  g.clearRect(0, 0, w, h); axes(g, w, h, pad);
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  let mx = 0; vals.forEach(v => { mx = Math.max(mx, Math.abs(v)); });
+  mx = mx || 1;
+  const bw = iw / vals.length;
+  g.font = "10px ui-monospace,monospace";
+  vals.forEach((v, i) => {
+    const bh = Math.abs(v) / mx * (ih / 2 - 4);
+    const cx = pad.l + i * bw + bw / 2, mid = pad.t + ih / 2;
+    g.fillStyle = color;
+    const x = cx - Math.min(bw - 3, 22) / 2, ww = Math.min(bw - 3, 22);
+    if (v >= 0) g.fillRect(x, mid - bh, ww, bh); else g.fillRect(x, mid, ww, bh);
+    if (vals.length <= 16) { g.fillStyle = "#9aa6c7"; g.textAlign = "center"; g.fillText(String(i), cx, h - 7); }
+  });
+  g.strokeStyle = "#3b4670"; g.beginPath();
+  g.moveTo(pad.l, pad.t + ih / 2 + .5); g.lineTo(w - pad.r, pad.t + ih / 2 + .5); g.stroke();
+  g.fillStyle = "#9aa6c7"; g.textAlign = "left";
+  g.fillText(fmt(mx), 4, pad.t + 8); g.fillText(fmt(-mx), 4, pad.t + ih);
+}
+const f2 = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+
+/* ============ Panel 1: slots vs ciphertext ============ */
+let limb = "c0";
+function drawSlots(){
+  bars(document.getElementById("cSlots"), DATA.slots, "#6ee7b7", f2);
+}
+function drawCoeffs(){
+  const q = DATA.q0, raw = DATA[limb];
+  const centered = raw.map(c => (c > q / 2 ? c - q : c) / q);
+  bars(document.getElementById("cCoeffs"), centered, "#7aa2ff", v => v.toFixed(2));
+  document.getElementById("coeffCap").textContent =
+    (limb === "c0" ? "c₀" : "c₁") + " limb-0 coefficients, centered mod q₀ (q₀=" + q.toExponential(3) + ")";
+}
+document.getElementById("limbC0").addEventListener("click", e => setLimb("c0", e));
+document.getElementById("limbC1").addEventListener("click", e => setLimb("c1", e));
+function setLimb(which, e){
+  limb = which;
+  for (const id of ["limbC0", "limbC1"])
+    document.getElementById(id).setAttribute("aria-pressed", id === "limb" + which.toUpperCase() ? "true" : "false");
+  drawCoeffs();
+}
+
+/* ============ Panel 2: bits-of-precision decay ============ */
+function drawBits(){
+  const cv = document.getElementById("cBits");
+  const rows = [["act1 · after GELU 1", DATA.bits.act1], ["act2 · after GELU 2", DATA.bits.act2], ["logits · final", DATA.bits.logits]];
+  const {g, w, h} = fit(cv, 200);
+  const pad = {l: 44, r: 10, t: 10, b: 44};
+  g.clearRect(0, 0, w, h); axes(g, w, h, pad);
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const mx = 8, bw = iw / rows.length;
+  g.font = "11px ui-monospace,monospace";
+  rows.forEach((r, i) => {
+    const bh = r[1] / mx * ih, cx = pad.l + i * bw + bw / 2;
+    const grad = g.createLinearGradient(0, pad.t + ih - bh, 0, pad.t + ih);
+    grad.addColorStop(0, "#6ee7b7"); grad.addColorStop(1, "#7aa2ff");
+    g.fillStyle = grad;
+    g.fillRect(cx - 34, pad.t + ih - bh, 68, bh);
+    g.fillStyle = "#eef1fd"; g.textAlign = "center";
+    g.fillText(r[1].toFixed(2) + " b", cx, pad.t + ih - bh - 6);
+    g.fillStyle = "#9aa6c7";
+    r[0].split("·").forEach((ln, k) => g.fillText(ln.trim(), cx, h - 28 + k * 13));
+  });
+  g.fillStyle = "#9aa6c7"; g.textAlign = "left"; g.fillText("8", 4, pad.t + 8); g.fillText("0", 4, pad.t + ih);
+  const t = document.getElementById("bitsTable");
+  const nm = {act1: "GELU 1 out", act2: "GELU 2 out", logits: "logits"};
+  t.innerHTML = "<tr><th>Stage</th><th>Bits</th><th>Peak |x|</th><th>Max err</th></tr>" +
+    Object.keys(nm).map(k => "<tr><td>" + nm[k] + "</td><td>" + DATA.bits[k].toFixed(2) +
+      "</td><td>" + DATA.peak[k].toFixed(2) + "</td><td>" + DATA.err[k].toExponential(2) + "</td></tr>").join("");
+}
+
+/* ============ Panel 3: Chebyshev vs GELU ============ */
+function drawCheb(){
+  const cv = document.getElementById("cCheb");
+  const {g, w, h} = fit(cv, 260);
+  const pad = {l: 52, r: 10, t: 10, b: 24};
+  g.clearRect(0, 0, w, h); axes(g, w, h, pad);
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const xs = DATA.cheb.xs, G = DATA.cheb.gelu, P = DATA.cheb.poly;
+  let lo = Math.min(...G, ...P), hi = Math.max(...G, ...P);
+  const X = x => pad.l + (x + 4) / 8 * iw, Y = y => pad.t + ih - (y - lo) / (hi - lo) * ih;
+  function line(arr, color, width){
+    g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+    arr.forEach((y, i) => { const x = X(xs[i]); i ? g.lineTo(x, Y(y)) : g.moveTo(x, Y(y)); });
+    g.stroke(); g.lineWidth = 1;
+  }
+  g.strokeStyle = "#3b4670"; g.setLineDash([4, 4]); g.beginPath();
+  g.moveTo(pad.l, Y(0) + .5); g.lineTo(w - pad.r, Y(0) + .5); g.stroke(); g.setLineDash([]);
+  line(G, "#6ee7b7", 2); line(P, "#7aa2ff", 2);
+  g.strokeStyle = "#ff6b6b"; g.beginPath();
+  const emax = Math.max(...P.map((p, i) => Math.abs(p - G[i])));
+  P.forEach((p, i) => {
+    const e = Math.abs(p - G[i]) / emax, x = X(xs[i]);
+    const y = pad.t + ih - e * (ih * .9);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke();
+  g.fillStyle = "#9aa6c7"; g.font = "10px ui-monospace,monospace"; g.textAlign = "left";
+  g.fillText(hi.toFixed(1), 4, pad.t + 8); g.fillText(lo.toFixed(1), 4, pad.t + ih);
+  g.fillText("max|err| = " + DATA.chebMaxErr.toFixed(4), pad.l + 6, pad.t + 14);
+}
+
+/* ============ Panel 4: class probabilities ============ */
+function softmax(v){
+  const m = Math.max(...v), e = v.map(x => Math.exp(x - m)), s = e[0] + e[1];
+  return [e[0] / s, e[1] / s];
+}
+function drawProbs(idx){
+  const s = DATA.samples[idx];
+  const pp = softmax(s.plain), pe = softmax(s.enc);
+  const cv = document.getElementById("cProbs");
+  const {g, w, h} = fit(cv, 220);
+  const pad = {l: 44, r: 10, t: 10, b: 44};
+  g.clearRect(0, 0, w, h); axes(g, w, h, pad);
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const groups = [["plain P0", pp[0], "#6ee7b7"], ["plain P1", pp[1], "#6ee7b7"], ["enc P0", pe[0], "#7aa2ff"], ["enc P1", pe[1], "#7aa2ff"]];
+  const bw = iw / groups.length;
+  g.font = "11px ui-monospace,monospace";
+  groups.forEach((gr, i) => {
+    const bh = Math.max(2, gr[1] * (ih - 18)), cx = pad.l + i * bw + bw / 2;
+    g.fillStyle = gr[2];
+    g.fillRect(cx - 30, pad.t + ih - bh, 60, bh);
+    g.fillStyle = "#eef1fd"; g.textAlign = "center";
+    g.fillText(gr[1] >= 0.01 ? gr[1].toFixed(3) : gr[1].toExponential(1), cx, pad.t + ih - bh - 5);
+    g.fillStyle = "#9aa6c7"; g.fillText(gr[0], cx, h - 24);
+    g.fillText("z=" + (i % 2 ? (i < 2 ? s.plain[1] : s.enc[1]) : (i < 2 ? s.plain[0] : s.enc[0])).toFixed(2), cx, h - 10);
+  });
+  document.getElementById("sampleVal").textContent = "#" + idx + " · y=" + s.y;
+  document.getElementById("pTrue").textContent = "class " + s.y;
+  const ap = pp[0] > pp[1] ? 0 : 1, ae = pe[0] > pe[1] ? 0 : 1;
+  document.getElementById("pPlain").textContent = "class " + ap + (ap === s.y ? " ✓" : " ✗");
+  document.getElementById("pEnc").textContent = "class " + ae + (ae === s.y ? " ✓" : " ✗");
+  document.getElementById("pGap").textContent = Math.abs(s.plain[0] - s.enc[0]).toFixed(3);
+}
+document.getElementById("sample").addEventListener("input", e => drawProbs(+e.target.value));
+
+/* ============ Facts + boot ============ */
+document.getElementById("trainAcc").textContent = (DATA.train.acc * 100).toFixed(0) + "% (" + DATA.train.n + " pts)";
+document.getElementById("encAcc").textContent = (DATA.test.subsetEncAcc * 100).toFixed(0) + "% (" + DATA.test.subsetN + " pts)";
+document.getElementById("chebErr").textContent = DATA.chebMaxErr.toFixed(4);
+document.getElementById("lossKv").textContent = DATA.train.lossFirst.toFixed(3) + " → " + DATA.train.lossLast.toExponential(1);
+document.getElementById("seeds").textContent =
+  Object.keys(DATA.seeds).map(k => k + "=" + DATA.seeds[k]).join(" · ");
+function drawAll(){ drawSlots(); drawCoeffs(); drawBits(); drawCheb(); drawProbs(+document.getElementById("sample").value); }
+window.addEventListener("resize", drawAll);
+drawAll();
+</script>
+<footer style="color:var(--mut);font-size:13px;padding:6px 0 0">HRVSTFHE · single <code>index.html</code>, no libraries, no network calls — double-click and it runs offline. Educational, not production-crypto advice.</footer>
+</div>
+</div></div>
+</body>
+</html>

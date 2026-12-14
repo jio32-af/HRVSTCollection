@@ -8,7 +8,7 @@ A curated collection of computational math, physics, AI, and quantitative financ
 
 ## Features
 
-* **7 live browser demos** — wave physics, pathfinding, N-body gravity, compression, Fourier drawing, a black-hole orbital incremental simulation, and a Monte Carlo powerhouse (GBM, Heston, jumps, variance reduction). No install, click and play.
+* **8 live browser demos** — wave physics, pathfinding, N-body gravity, compression, Fourier drawing, a black-hole orbital incremental simulation, a Monte Carlo powerhouse (GBM, Heston, jumps, variance reduction), and an encrypted-inference visualizer (from-scratch RNS-CKKS running a neural net on ciphertexts). No install, click and play.
 * **3 Python flagships** — a tax-loss harvester on real market data, a TSP solver with a published 5-page benchmark paper, and an 8-layer neural net with hand-written backprop.
 * **Real benchmarks** — 400-trial TSP study (0.000%–0.066% optimality gap), loss curves, and fail-case logs kept in-repo.
 
@@ -74,6 +74,7 @@ HRVSTCollection/
 ├── HRVSTDraw/            # DFT epicycle studio (browser)
 ├── HRVSTOrbit/            # black-hole accretion incremental sim (browser)
 ├── HRVSTQuant/            # Monte Carlo options pricer + Black–Scholes lab (browser)
+├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP, encrypted inference (browser + stdlib Python)
 ├── HRVSTTsp/             # Euclidean TSP solver + benchmark paper
 │   ├── TSP.py
 │   └── HRVST_TSP_Benchmark_Paper.pdf
