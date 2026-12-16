@@ -74,7 +74,7 @@ HRVSTCollection/
 ├── HRVSTDraw/            # DFT epicycle studio (browser)
 ├── HRVSTOrbit/            # black-hole accretion incremental sim (browser)
 ├── HRVSTQuant/            # Monte Carlo options pricer + Black–Scholes lab (browser)
-├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP, encrypted inference (browser + stdlib Python)
+├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP on 8x8 digits, encrypted inference with in-run bootstrap (browser + stdlib Python)
 ├── HRVSTTsp/             # Euclidean TSP solver + benchmark paper
 │   ├── TSP.py
 │   └── HRVST_TSP_Benchmark_Paper.pdf

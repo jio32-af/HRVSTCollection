@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """HRVSTFHE.nn -- noise-aware MLP + fully encrypted inference (stdlib only).
 
-Stage 2 of HRVSTFHE. Trains a small MLP (default 2->8->8->2) in pure Python
-on a seeded two-spiral dataset with Noise-Aware Training (simulated CKKS
-truncation noise injected into every forward pass), then runs inference
-fully under encryption with the ``ckks`` core from stage 1.
+Phase 4 of HRVSTFHE. Trains a small MLP (default 64->8->8->10) in pure
+Python on a fixed vendored subset of the sklearn 8x8 optical-digits
+benchmark (the preferred downsampled-MNIST-class real dataset) with
+Noise-Aware Training (simulated CKKS truncation noise injected into
+every forward pass), then runs inference fully under encryption with
+the ``ckks`` core from stage 1 -- optionally with a non-interactive
+bootstrap refresh inside the run (``bootstrap=True`` on a chain deep
+enough to host the 16-level circuit, e.g. ``nn-boot128``).
 
 What is implemented (maps to the stage brief):
 
   (a) SIMD diagonal (Halevi-Shoup) matrix-vector multiply built only on the
       core rotation API (``rotate_keygen`` / ``rotate``). The batch of B test
       samples is packed feature-major: slot ``j*B+b`` holds feature ``j`` of
-      sample ``b`` (``n`` = padded square width, ``n*B`` divides 512 so the
-      tiling has no wrap-around contamination). Output ``y_i(b)`` is formed
-      as ``sum_k mask_k .* rot(ct, k*B)`` with
+      sample ``b`` (``n`` = padded square width, ``n*B`` divides
+      ``codec.slots`` so the tiling has no wrap-around contamination).
+      Output ``y_i(b)`` is formed as ``sum_k mask_k .* rot(ct, k*B)`` with
       ``mask_k[i*B+b] = W[i][(i+k) mod n]``.
   (b) Degree-4 Chebyshev interpolant of GELU on the stated interval
       ``[CHEB_A, CHEB_B]`` (default ``[-4, 4]``), fitted at Chebyshev nodes
@@ -30,36 +34,54 @@ What is implemented (maps to the stage brief):
       Reports plaintext accuracy vs encrypted accuracy on the same subset
       plus per-layer precision loss in bits.
 
-Depth budget (chain L=3, levels 3..0). Ciphertexts are encrypted at scale
-``S0 = 2^36`` (rotation key-switch noise is ~1/S0-absolute: 2^30 measured
-4e-2 per matvec, 2^38 measures 1.5e-4, 2^36 measures 6e-4 -- still under
-the 1e-3 matvec bound). A smaller S0 is deliberate: the lazy-rescale
-activation output scale grows as S0^4*G/q_last (~2^97 here), and the final
-layer's mask scale sp3 must fit peak*scale*sp3 inside the ~2^120 level-1
-modulus; S0 = 2^36 leaves room for sp3 ~ 2^14 (mask DFT bins then round
-to 0.04% instead of 2.5%), while S0 = 2^38 squeezed sp3 to 256 and cost
-~3 units of logits error to mask-encoding rounding. Plaintext weight
-masks are encoded at scale ``q_last`` of
-the current level, so mult+rescale restores the scale. Each linear layer
-costs 1 level, each lazy-rescale activation (all ciphertext-ciphertext
-products formed first at one level, single rescale at the end, so no
-ciphertext ever needs level/scale alignment with another) costs 1 level.
-One block (linear + activation) therefore costs 2 levels; a single
-decrypt/re-encrypt refresh -- documented here as an interactive stand-in
-for bootstrapping, which the L=3 chain cannot provide -- separates the two
-blocks. Level flow: lin1@3->2, act1@2->1, refresh to 3, lin2@3->2,
-act2@2->1, lin3@1->0, decrypt. The last layer uses a range-matched mask
-scale (largest power of two keeping peak*scale*sp inside the level-1
-modulus with 8x margin, from the plaintext logit peak): its input already
-sits at ~2^97, so a full q_last mask would overflow before its rescale.
+Depth budget (Phase-4 scale lever: ``TRAIN_S0 = 2^34`` with explicit
+gain ``TRAIN_GAIN = 2^19`` pins ``S0^4*G`` at ~2^155, so the level flow
+is unchanged while activation-coefficient rounding drops ~64x versus the
+old ``S0 = 2^36`` / auto-gain ``2^13`` -- that rounding, not rotation
+noise, was the dominant error term: 1e-2 per activation. Rotation
+key-switch noise is ~1/S0-absolute and stays negligible (lin1-only
+5.9e-5 at 2^36). The final layer uses a range-matched mask scale
+(largest power of two keeping peak*scale*sp inside the level-1 modulus
+with 8x margin, from the plaintext logit peak of each chunk). On the
+L=7 chain a second normalize before lin3 opens mask headroom (sp3 hits
+its cap); on L=6 sp3 ~ 2^14. Plaintext weight masks are encoded at scale
+``q_last`` of the current level (except lin3's range-matched ``sp3``),
+so mult+rescale restores the scale. Each linear layer costs 1 level,
+each lazy-rescale activation (all ciphertext-ciphertext products formed
+first at one level, single rescale at the end, so no ciphertext ever
+needs level/scale alignment with another) costs 1 level. One block
+(linear + activation) therefore costs 2 levels; a mid-pipeline scale
+normalize (plain rescale, no client involved) costs 1 more, so the
+full 2-block + linear pipeline costs 6 (7 with the pre-lin3 normalize),
+all covered by the chain with no client-side refresh: the old
+decrypt/re-encrypt refresh between layers is deleted (it was an
+interactive stand-in, and true per-layer bootstrapping cannot pay off
+for a 5-deep net -- its circuit costs ~16 levels while the whole net
+needs 5; see MATH.md). Level flow on base 6: lin1@6->5, act1@5->4,
+lin2@4->3, normalize@3->2, act2@2->1, lin3@1->0, decrypt; base 7 adds
+the pre-lin3 normalize (2->1) before lin3@1->0. A non-interactive
+bootstrap refresh can run ahead of the pipeline (``bootstrap=True`` on
+a chain with top-BOOT_D == 7, e.g. ``nn-boot128``): encrypt at level 0
+(scale 2^34, so Ql/Dc = 2^6 keeps the EvalMod gain small), bootstrap
+0 -> 7, then the pipeline 7 -> 1. Rotation and relin keys are generated
+per level actually used (threaded from the pipeline base); bootstrap
+keys are top-anchored and shared across chunks.
 
-Only the standard library is used. All randomness is seeded
-(``ckks.DetRNG`` everywhere); rerunning any command reproduces bit-identical
-weights and reports.
+Cryptographic randomness (keygen/encryption) is a fresh-entropy
+CSPRNG unless tests pass ``debug_deterministic=True`` (explicit seeds).
+Data/training draws use ``ckks.DetRNG`` with fixed seeds under
+``debug_deterministic=True`` and OS entropy otherwise; rerunning a
+deterministic command reproduces bit-identical weights and reports.
 
 Usage:
-  python3 nn.py selftest   # fast deterministic checks (small arch + batch)
+  python3 nn.py selftest   # fast deterministic checks (digits subset + batch)
   python3 nn.py train      # full pipeline, writes nn_weights.json/nn_results.json
+
+Dataset: ``digits10.json`` next to this file (vendored, fixed): 300 train /
+100 test stratified 8x8 digit images (30/10 per class), stored as raw
+0-16 pixels plus the train mean/std used for standardization at load.
+Generated once from ``sklearn.datasets.load_digits`` (seed 20260711);
+the engine itself stays stdlib-only and loads this file with ``json``.
 """
 
 from __future__ import annotations
@@ -67,6 +89,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import secrets
 import sys
 import time
 from typing import Dict, List, Optional, Tuple
@@ -84,24 +107,33 @@ Vec = List[float]
 # Configuration (all deterministic; every seed below is part of the report).
 # ---------------------------------------------------------------------------
 
-ARCH: List[int] = [2, 8, 8, 2]          # MLP layer widths (brief: 2->8->8->2)
-CHEB_A: float = -4.0                    # Chebyshev fit interval (stated)
+ARCH: List[int] = [64, 8, 8, 10]      # MLP widths: 64 pixels -> 10 digits
+CHEB_A: float = -4.0                    # Chebyshev fit interval (tuned Ph4)
 CHEB_B: float = 4.0
 CHEB_DEG: int = 4                       # degree of the GELU polynomial
 CHEB_GRID: int = 801                    # reporting grid for max abs error
 
-S0: float = float(1 << 36)              # inference ciphertext scale
+S0: float = float(1 << 36)              # default inference ciphertext scale
 LIN3_MARGIN: float = 8.0               # final-layer modulus safety margin
 TRAIN_NOISE_SIGMA: float = 0.01         # simulated CKKS truncation noise
 TRAIN_LR: float = 0.01                  # full-batch Adam step size
-TRAIN_L2: float = 0.0                   # L2 on weights (1e-3/1e-2 tried:
-                                        # shrank nothing / stalled training)
+TRAIN_L2: float = 1e-3                  # L2 on weights (Phase-4 tuning: 0.0
+                                        # overfits by 400 epochs (test 0.78);
+                                        # 1e-3 holds test ~0.89 and caps the
+                                        # logit peak that drives lin3 error)
+TRAIN_S0: float = float(1 << 34)        # Phase-4 inference scale (scale lever:
+                                        # S0 2^36 -> 2^34 with gain 2^13 ->
+                                        # 2^19 pins S0^4*G so level flow is
+                                        # unchanged while activation rounding
+                                        # drops ~64x; bootstrap Dc matches)
+TRAIN_GAIN: float = float(1 << 19)      # explicit Phase-4 activation gain
 TRAIN_EPOCHS: int = 400                 # full `train` epochs
-TRAIN_N_PER_CLASS: int = 200            # full `train` dataset size per class
-TEST_FRAC: float = 0.2                  # held-out fraction (seeded shuffle)
-ENC_SUBSET: int = 64                    # encrypted-eval batch (n*B | 512)
+DIGITS_JSON: str = "digits10.json"      # vendored benchmark next to this file
+ENC_SUBSET: int = 8                     # encrypted-eval samples (chunked to
+                                        # packed batches of slots // n)
+TRAIN_ENC_SUBSET: int = 8               # train() encrypted subset (8 chunks)
 
-SEED_DATA: int = 20260701
+SEED_DATA: int = 20260711  # digits10 prep shuffle seed (vendored file)
 SEED_INIT: int = 20260702
 SEED_NOISE: int = 20260703
 SEED_KEY: int = 20260704
@@ -109,7 +141,8 @@ SEED_ENC: int = 20260705
 SEED_RLK: int = 20260706
 SEED_ROT3: int = 20260707
 SEED_ROT1: int = 20260708
-SEED_REFRESH: int = 20260709
+SEED_ROT2: int = 20260709
+SEED_RLK2: int = 20260710
 
 # ---------------------------------------------------------------------------
 # 1. GELU + Chebyshev degree-4 fit + tiny polynomial helpers.
@@ -211,40 +244,36 @@ def activation_gain(mono: List[float]) -> float:
 
 
 # ---------------------------------------------------------------------------
-# 2. Seeded two-spiral dataset (stdlib only).
+# 2. Real benchmark: vendored sklearn 8x8 optical-digits subset (stdlib only
+#    at load time -- plain ``json``; the pixels were vendored once from
+#    ``sklearn.datasets.load_digits`` by a throwaway prep script).
 # ---------------------------------------------------------------------------
 
-def gen_spiral(n_per_class: int, seed: int = SEED_DATA,
-               jitter: float = 0.06) -> Tuple[List[Vec], List[int]]:
-    """Two interleaved spirals, 1.5 turns, deterministic via DetRNG."""
-    rng = ckks.DetRNG(seed)
-    pts: List[Vec] = []
-    lab: List[int] = []
-    for c in (0, 1):
-        for i in range(n_per_class):
-            t = (i + 0.5) / n_per_class * 3.0 * math.pi
-            r = 0.25 + 1.25 * (t / (3.0 * math.pi))
-            ang = t + c * math.pi
-            jx = (rng.uniform_float() * 2.0 - 1.0) * jitter
-            jy = (rng.uniform_float() * 2.0 - 1.0) * jitter
-            pts.append([r * math.cos(ang) + jx, r * math.sin(ang) + jy])
-            lab.append(c)
-    return pts, lab
+def dataset_path() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, DIGITS_JSON)
 
 
-def train_test_split(pts: List[Vec], lab: List[int], test_frac: float,
-                     seed: int) -> Tuple[List[Vec], List[int], List[Vec], List[int]]:
-    """Seeded Fisher-Yates shuffle, then a trailing held-out test block."""
-    rng = ckks.DetRNG(seed + 999)
-    idx = list(range(len(pts)))
-    for i in range(len(idx) - 1, 0, -1):
-        j = rng.next64() % (i + 1)
-        idx[i], idx[j] = idx[j], idx[i]
-    n_test = int(round(len(pts) * test_frac))
-    te = idx[:n_test]
-    tr = idx[n_test:]
-    return ([pts[i] for i in tr], [lab[i] for i in tr],
-            [pts[i] for i in te], [lab[i] for i in te])
+def load_digits10() -> Tuple[List[Vec], List[int], List[Vec], List[int]]:
+    """Fixed 300/100 stratified digits split, standardized with train stats.
+
+    Deterministic: the JSON bytes are the seed. Standardization uses the
+    stored train mean/std (zero-variance pixels map to 0.0 exactly).
+    """
+    with open(dataset_path()) as f:
+        doc = json.load(f)
+    mean = doc["mean"]
+    std = doc["std"]
+
+    def stdize(raw: List[List[float]]) -> List[Vec]:
+        out: List[Vec] = []
+        for r in raw:
+            out.append([(v - mean[j]) / std[j] if std[j] != 0.0 else 0.0
+                        for j, v in enumerate(r)])
+        return out
+
+    return (stdize(doc["train_X_raw"]), [int(y) for y in doc["train_y"]],
+            stdize(doc["test_X_raw"]), [int(y) for y in doc["test_y"]])
 
 
 # ---------------------------------------------------------------------------
@@ -404,14 +433,26 @@ def _tile(base: List[float], total: int) -> List[float]:
     return base * (total // len(base))
 
 
-def pack_batch(X: List[Vec], n: int, din: int) -> List[complex]:
+def _seed_for(const: int, debug_deterministic: bool) -> Optional[int]:
+    """Crypto seeds: explicit const only under debug_deterministic=True,
+    else None (ckks draws fresh CSPRNG entropy)."""
+    return const if debug_deterministic else None
+
+
+def _entropy_for(const: int, debug_deterministic: bool) -> int:
+    """DetRNG seeds (data/training): const under debug_deterministic,
+    else fresh OS entropy."""
+    return const if debug_deterministic else secrets.randbits(64)
+
+
+def pack_batch(X: List[Vec], n: int, din: int, slots: int) -> List[complex]:
     """Feature-major packing: slot j*B+b = feature j of sample b, tiled."""
     bcount = len(X)
     base: List[float] = []
     for j in range(n):
         for b in range(bcount):
             base.append(X[b][j] if j < din else 0.0)
-    return [complex(v, 0.0) for v in _tile(base, ckks.SLOTS)]
+    return [complex(v, 0.0) for v in _tile(base, slots)]
 
 
 def unpack_batch(slots: List[complex], n: int, bcount: int,
@@ -437,9 +478,9 @@ def mult_plain(ctx: ckks.RNSContext, ct: ckks.Ciphertext,
         a1 = ckks.negacyclic_forward(ct.c1[i], pi)
         b = ckks.negacyclic_forward(pt.limbs[i], pi)
         c0.append(ckks.negacyclic_inverse(
-            [pi.mul(x, y) for x, y in zip(a0, b)], pi))
+            ckks.pointwise_mul(a0, b, pi), pi))
         c1.append(ckks.negacyclic_inverse(
-            [pi.mul(x, y) for x, y in zip(a1, b)], pi))
+            ckks.pointwise_mul(a1, b, pi), pi))
     return ckks.Ciphertext(c0, c1, ct.level, ct.scale * pt.scale)
 
 
@@ -463,12 +504,11 @@ def mult_nocheck(ctx: ckks.RNSContext, a: ckks.Ciphertext,
         b0n = ckks.negacyclic_forward(b.c0[i], pi)
         b1n = ckks.negacyclic_forward(b.c1[i], pi)
         d0.append(ckks.negacyclic_inverse(
-            [pi.mul(x, y) for x, y in zip(a0n, b0n)], pi))
+            ckks.pointwise_mul(a0n, b0n, pi), pi))
         d1.append(ckks.negacyclic_inverse(
-            [(pi.mul(x1, y1) + pi.mul(x2, y2)) % pi.q
-             for x1, y1, x2, y2 in zip(a0n, b1n, a1n, b0n)], pi))
+            ckks.pointwise_muladd(a0n, b1n, a1n, b0n, pi), pi))
         d2.append(ckks.negacyclic_inverse(
-            [pi.mul(x, y) for x, y in zip(a1n, b1n)], pi))
+            ckks.pointwise_mul(a1n, b1n, pi), pi))
     c0, c1 = ckks.relinearize(ctx, d0, d1, d2, rlk, level)
     return ckks.Ciphertext(c0, c1, level, a.scale * b.scale)
 
@@ -508,14 +548,14 @@ def enc_linear(ctx: ckks.RNSContext, codec: ckks.Codec, ct: ckks.Ciphertext,
         base = [Wp[i][(i + k) % n] for i in range(n) for _ in range(bcount)]
         pt = ckks.encode_plaintext(
             ctx, codec,
-            [complex(v, 0.0) for v in _tile(base, ckks.SLOTS)], Sp, level)
+            [complex(v, 0.0) for v in _tile(base, codec.slots)], Sp, level)
         term = mult_plain(ctx, src, pt)
         acc = term if acc is None else ckks.add(ctx, acc, term)
     assert acc is not None
     out = ckks.rescale(ctx, acc)
     bbase = [bp[j] for j in range(n) for _ in range(bcount)]
     bpt = ckks.encode_plaintext(
-        ctx, codec, [complex(v, 0.0) for v in _tile(bbase, ckks.SLOTS)],
+        ctx, codec, [complex(v, 0.0) for v in _tile(bbase, codec.slots)],
         out.scale, out.level)
     return ckks.add_plain(ctx, out, bpt)
 
@@ -558,14 +598,14 @@ def enc_gelu_poly(ctx: ckks.RNSContext, codec: ckks.Codec,
         pwct, pk_scale = by_pow[k]
         assert pwct is not None
         cpt = ckks.encode_plaintext(
-            ctx, codec, [complex(ck, 0.0)] * ckks.SLOTS,
+            ctx, codec, [complex(ck, 0.0)] * codec.slots,
             target / pk_scale, level)
         term = mult_plain(ctx, pwct, cpt)
         term.scale = target
         acc = term if acc is None else ckks.add(ctx, acc, term)
     assert acc is not None
     c0pt = ckks.encode_plaintext(
-        ctx, codec, [complex(mono[0], 0.0)] * ckks.SLOTS, target, level)
+        ctx, codec, [complex(mono[0], 0.0)] * codec.slots, target, level)
     return ckks.rescale(ctx, ckks.add_plain(ctx, acc, c0pt))
 
 
@@ -583,97 +623,206 @@ def _bits(plain: List[Vec], dec: List[Vec]) -> Tuple[float, float, float]:
 
 
 def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
-                        Xsub: List[Vec], verbose: bool = True
+                        Xsub: List[Vec], verbose: bool = True, *,
+                        debug_deterministic: bool = False,
+                        chain: Optional[ckks.ChainParams] = None,
+                        s0: Optional[float] = None,
+                        bootstrap: bool = False,
                         ) -> Dict[str, object]:
-    """Run the full network on packed encrypted inputs; return metrics."""
+    """Run the full network on packed encrypted inputs; return metrics.
+
+    The subset is chunked into packed batches of ``B = slots // n``
+    (one key set, generated once, is shared by all chunks). Levels thread
+    from ``base`` -- the chain top, or the bootstrap output level when
+    ``bootstrap=True``: lin1@base, act1@base-1, lin2@base-2, scale
+    normalize, act2@base-4, [second normalize iff base == 7], lin3@1.
+    So base must be 6 (L=6 chain) or 7 (L=7 chain, which buys the extra
+    pre-lin3 normalize). Crypto draws are fresh CSPRNG unless
+    debug_deterministic=True (explicit SEED_* consts). The intermediate
+    decrypts below are offline measurement taps only (per-layer precision
+    accounting); no plaintext is ever re-encrypted, so there is no
+    client-side refresh anywhere in this path. With ``bootstrap=True``
+    each chunk is encrypted at level 0 and passed through the
+    non-interactive ``ckks.bootstrap`` circuit (server-side keys only)
+    before the pipeline -- a genuine refresh inside the run; the chain
+    must then satisfy ``top - BOOT_D == base`` (e.g. L=23 with BOOT_D=16
+    gives base=7)."""
     t_all = time.time()
-    ctx = ckks.RNSContext()
-    codec = ckks.Codec()
+    ctx = ckks.RNSContext(chain=chain)
+    codec = ckks.Codec(ctx.n)
     top = ctx.nprimes - 1
+    S = float(s0) if s0 is not None else float(S0)
+    if bootstrap:
+        base = int(ckks.bootstrap_budget(ctx.chain)["out_level"])
+        assert top - ckks.BOOT_D == base, \
+            "bootstrap output level %d must host the pipeline base" % base
+        enc_level = 0
+    else:
+        base = top
+        enc_level = top
+    assert base in (6, 7), \
+        "pipeline needs base 6 (L=6) or 7 (L=7 +extra normalize); got %d" % base
+    extra_norm = base - 6
+    lin1_level, act1_level = base, base - 1
+    lin2_level = base - 2
+    # Mid-pipeline scale normalize consumes one level (no key).
+    act2_level = base - 4
+    lin3_level = 1
     n = max(mlp.dims)
-    bcount = len(Xsub)
-    assert 512 % (n * bcount) == 0, "n*B must divide SLOTS"
+    bchunk = codec.slots // n
+    assert bchunk >= 1 and codec.slots % (n * bchunk) == 0, \
+        "n must divide SLOTS"
+    assert len(Xsub) % bchunk == 0, \
+        "subset size %d must split into packed batches of %d" % (len(Xsub),
+                                                                 bchunk)
+    chunks = [Xsub[i:i + bchunk] for i in range(0, len(Xsub), bchunk)]
+    bcount = bchunk
     din = mlp.dims[0]
+    dbg = debug_deterministic
 
     def log(msg: str) -> None:
         if verbose:
             print(msg, flush=True)
 
-    sk, pk = ckks.keygen(ctx, seed=SEED_KEY)
+    sk, pk = ckks.keygen(ctx, seed=_seed_for(SEED_KEY, dbg),
+                         debug_deterministic=dbg)
     log("keys: keygen done")
-    rlk = ckks.relin_keygen(ctx, sk, seed=SEED_RLK, level=2)
-    log("keys: relin key (level 2) done")
+    rlk = ckks.relin_keygen(ctx, sk, seed=_seed_for(SEED_RLK, dbg),
+                            level=act1_level, debug_deterministic=dbg)
+    log("keys: relin key (level %d) done" % act1_level)
+    rlk2 = ckks.relin_keygen(ctx, sk, seed=_seed_for(SEED_RLK2, dbg),
+                             level=act2_level, debug_deterministic=dbg)
+    log("keys: relin key (level %d) done" % act2_level)
     rot3: Dict[int, Tuple[ckks.KeySwitchKey, int]] = {}
     for k in range(1, n):
-        rot3[k] = ckks.rotate_keygen(ctx, sk, k * bcount, SEED_ROT3 + k,
-                                     level=3)
-    log("keys: %d rotation keys (level 3) done" % (n - 1))
+        rot3[k] = ckks.rotate_keygen(ctx, sk, k * bcount,
+                                     _seed_for(SEED_ROT3 + k, dbg),
+                                     level=lin1_level,
+                                     debug_deterministic=dbg)
+    log("keys: %d rotation keys (level %d) done" % (n - 1, lin1_level))
+    rot2: Dict[int, Tuple[ckks.KeySwitchKey, int]] = {}
+    for k in range(1, n):
+        rot2[k] = ckks.rotate_keygen(ctx, sk, k * bcount,
+                                     _seed_for(SEED_ROT2 + k, dbg),
+                                     level=lin2_level,
+                                     debug_deterministic=dbg)
+    log("keys: %d rotation keys (level %d) done" % (n - 1, lin2_level))
     rot1: Dict[int, Tuple[ckks.KeySwitchKey, int]] = {}
     for k in range(1, n):
-        rot1[k] = ckks.rotate_keygen(ctx, sk, k * bcount, SEED_ROT1 + k,
-                                     level=1)
-    log("keys: %d rotation keys (level 1) done" % (n - 1))
+        rot1[k] = ckks.rotate_keygen(ctx, sk, k * bcount,
+                                     _seed_for(SEED_ROT1 + k, dbg),
+                                     level=lin3_level,
+                                     debug_deterministic=dbg)
+    log("keys: %d rotation keys (level %d) done" % (n - 1, lin3_level))
+    bkeys = None
+    if bootstrap:
+        bkeys = ckks.bootstrap_keygen(ctx, sk, seed=_seed_for(903, dbg),
+                                      debug_deterministic=dbg)
+        log("keys: bootstrap keys (rot+conj+relin x%d) done"
+            % len(bkeys.relin))
 
     W1p, b1p = pad_square(mlp.W[0], mlp.b[0], n, mlp.dims[0], mlp.dims[1])
     W2p, b2p = pad_square(mlp.W[1], mlp.b[1], n, mlp.dims[1], mlp.dims[2])
     W3p, b3p = pad_square(mlp.W[2], mlp.b[2], n, mlp.dims[2], mlp.dims[3])
 
-    pt = ckks.encode_plaintext(ctx, codec, pack_batch(Xsub, n, din), S0, top)
-    ct = ckks.encrypt(ctx, pt, pk, seed=SEED_ENC)
-    log("block1: input encrypted (level %d, scale 2^%.1f)"
-        % (ct.level, math.log2(ct.scale)))
+    a1e_all: List[Vec] = []
+    a2e_all: List[Vec] = []
+    lge_all: List[Vec] = []
+    boot_err = 0.0
+    for ci, chunk in enumerate(chunks):
+        tag = "chunk %d/%d" % (ci + 1, len(chunks))
+        pt = ckks.encode_plaintext(ctx, codec, pack_batch(chunk, n, din,
+                                                         codec.slots),
+                                  S, enc_level)
+        ct = ckks.encrypt(ctx, pt, pk, seed=_seed_for(SEED_ENC + ci, dbg),
+                          debug_deterministic=dbg)
+        log("%s: input encrypted (level %d, scale 2^%.1f)"
+            % (tag, ct.level, math.log2(ct.scale)))
+        if bootstrap:
+            assert bkeys is not None
+            pre = ckks.decrypt(ctx, codec, ct, sk)
+            ct = ckks.bootstrap(ctx, codec, ct, bkeys, scale_out=S)
+            post = ckks.decrypt(ctx, codec, ct, sk)
+            be = max(abs(a - b) for a, b in zip(pre, post))
+            boot_err = max(boot_err, be)
+            log("%s: bootstrapped to level %d (refresh err %.3e)"
+                % (tag, ct.level, be))
 
-    ct = enc_linear(ctx, codec, ct, W1p, b1p, n, bcount, rot3)
-    log("block1: linear done (level %d)" % ct.level)
-    ct = enc_gelu_poly(ctx, codec, ct, mono, gain, rlk)
-    log("block1: activation done (level %d)" % ct.level)
-    dec1_full = ckks.decrypt(ctx, codec, ct, sk)
-    a1e = unpack_batch(dec1_full, n, bcount, mlp.dims[1])
+        ct = enc_linear(ctx, codec, ct, W1p, b1p, n, bcount, rot3)
+        log("%s: block1 linear done (level %d)" % (tag, ct.level))
+        ct = enc_gelu_poly(ctx, codec, ct, mono, gain, rlk)
+        log("%s: block1 activation done (level %d)" % (tag, ct.level))
+        # Offline measurement tap (decrypt-only; the pipeline ciphertext
+        # is never re-encrypted, so this is not a refresh).
+        dec1_full = ckks.decrypt(ctx, codec, ct, sk)
+        a1e_all.extend(unpack_batch(dec1_full, n, bcount, mlp.dims[1]))
 
-    # Interactive refresh (bootstrapping stand-in): back to top level/scale.
-    ct = ckks.encrypt(
-        ctx, ckks.encode_plaintext(ctx, codec, dec1_full, S0, top),
-        pk, seed=SEED_REFRESH)
-    log("refresh: re-encrypted at level %d" % ct.level)
+        # No refresh: block 2 continues directly at the surviving level.
+        # Scale normalize (pure rescale, no client involved): block 1
+        # leaves scale ~S^4*G/q_last, at which act2's lazy S^4 would
+        # overflow its modulus, so drop one level to bring it back near
+        # S. On a base-7 chain a second normalize before lin3 drops its
+        # ~S^4-scale input back near S, opening mask-scale headroom.
+        log("%s: block2 continuing at level %d (no client refresh)"
+            % (tag, ct.level))
+        ct = enc_linear(ctx, codec, ct, W2p, b2p, n, bcount, rot2)
+        log("%s: block2 linear done (level %d)" % (tag, ct.level))
+        ct = ckks.rescale(ctx, ct)
+        log("%s: scale normalized (level %d, scale 2^%.1f)"
+            % (tag, ct.level, math.log2(ct.scale)))
+        ct = enc_gelu_poly(ctx, codec, ct, mono, gain, rlk2)
+        log("%s: block2 activation done (level %d)" % (tag, ct.level))
+        if extra_norm:
+            ct = ckks.rescale(ctx, ct)
+            log("%s: pre-lin3 normalized (level %d, scale 2^%.1f)"
+                % (tag, ct.level, math.log2(ct.scale)))
+        dec2_full = ckks.decrypt(ctx, codec, ct, sk)
+        a2e_all.extend(unpack_batch(dec2_full, n, bcount, mlp.dims[2]))
 
-    ct = enc_linear(ctx, codec, ct, W2p, b2p, n, bcount, rot3)
-    log("block2: linear done (level %d)" % ct.level)
-    ct = enc_gelu_poly(ctx, codec, ct, mono, gain, rlk)
-    log("block2: activation done (level %d)" % ct.level)
-    dec2_full = ckks.decrypt(ctx, codec, ct, sk)
-    a2e = unpack_batch(dec2_full, n, bcount, mlp.dims[2])
+        # Final layer, range-matched: the plaintext logit peak of this
+        # chunk is known up front, so pick the largest power-of-two mask
+        # scale that keeps peak * ct.scale * sp inside the level-1
+        # modulus with LIN3_MARGIN headroom. Deterministic (fixed rule,
+        # plaintext peak, live scale).
+        _a1c, _a2c, lgp_c = plain_intermediates(mlp, mono, chunk)
+        plain_peak_c = max(abs(v) for row in lgp_c for v in row)
+        q1 = ctx.modulus(1)
+        sp3 = 2.0 ** math.floor(math.log2(q1 / (plain_peak_c * ct.scale
+                                               * LIN3_MARGIN)))
+        sp3 = min(max(sp3, 8.0), float(ctx.primes[1].q))
+        if ci == 0:
+            log("lin3: chunk peak=%.3f scale=2^%.1f mask scale=2^%.0f" %
+                (plain_peak_c, math.log2(ct.scale), math.log2(sp3)))
+        ct = enc_linear(ctx, codec, ct, W3p, b3p, n, bcount, rot1, sp=sp3)
+        log("%s: logits linear done (level %d)" % (tag, ct.level))
+        lge_all.extend(unpack_batch(ckks.decrypt(ctx, codec, ct, sk),
+                                    n, bcount, mlp.dims[-1]))
 
-    # Final layer, range-matched: the plaintext logit peak is known up
-    # front, so pick the largest power-of-two mask scale that keeps
-    # peak * ct.scale * sp inside the level-1 modulus with LIN3_MARGIN
-    # headroom. Deterministic (fixed rule, plaintext peak, live scale).
     a1p, a2p, lgp = plain_intermediates(mlp, mono, Xsub)
-    plain_peak = max(abs(v) for row in lgp for v in row)
-    q1 = ctx.modulus(1)
-    sp3 = 2.0 ** math.floor(math.log2(q1 / (plain_peak * ct.scale
-                                           * LIN3_MARGIN)))
-    sp3 = min(max(sp3, 8.0), float(ctx.primes[1].q))
-    log("lin3: plaintext peak=%.3f scale=2^%.1f mask scale=2^%.0f" %
-        (plain_peak, math.log2(ct.scale), math.log2(sp3)))
-    ct = enc_linear(ctx, codec, ct, W3p, b3p, n, bcount, rot1, sp=sp3)
-    log("logits: linear done (level %d)" % ct.level)
-    lge = unpack_batch(ckks.decrypt(ctx, codec, ct, sk), n, bcount,
-                       mlp.dims[-1])
-
-    p1, e1, bits1 = _bits(a1p, a1e)
-    p2, e2, bits2 = _bits(a2p, a2e)
-    p3, e3, bits3 = _bits(lgp, lge)
+    p1, e1, bits1 = _bits(a1p, a1e_all)
+    p2, e2, bits2 = _bits(a2p, a2e_all)
+    p3, e3, bits3 = _bits(lgp, lge_all)
     log("precision: act1 peak=%.4f err=%.3e bits=%.2f" % (p1, e1, bits1))
     log("precision: act2 peak=%.4f err=%.3e bits=%.2f" % (p2, e2, bits2))
     log("precision: logits peak=%.4f err=%.3e bits=%.2f" % (p3, e3, bits3))
-    log("encrypted inference: %.1fs" % (time.time() - t_all))
-    return {"a1e": a1e, "a2e": a2e, "lge": lge,
-            "a1p": a1p, "a2p": a2p, "lgp": lgp,
-            "lin3_sp": sp3, "lin3_margin": LIN3_MARGIN,
-            "bits": {"act1": bits1, "act2": bits2, "logits": bits3},
-            "peak": {"act1": p1, "act2": p2, "logits": p3},
-            "err": {"act1": e1, "act2": e2, "logits": e3},
-            "seconds": time.time() - t_all}
+    if bootstrap:
+        log("precision: bootstrap refresh max err=%.3e (bound 1e-02)"
+            % boot_err)
+    log("encrypted inference: %.1fs (%d chunks)" % (time.time() - t_all,
+                                                    len(chunks)))
+    out: Dict[str, object] = {
+        "a1e": a1e_all, "a2e": a2e_all, "lge": lge_all,
+        "a1p": a1p, "a2p": a2p, "lgp": lgp,
+        "lin3_sp": sp3, "lin3_margin": LIN3_MARGIN,
+        "bits": {"act1": bits1, "act2": bits2, "logits": bits3},
+        "peak": {"act1": p1, "act2": p2, "logits": p3},
+        "err": {"act1": e1, "act2": e2, "logits": e3},
+        "seconds": time.time() - t_all,
+        "chunks": len(chunks), "bchunk": bchunk, "base": base,
+    }
+    if bootstrap:
+        out["bootstrap_err"] = boot_err
+    return out
 
 
 def subset_accuracy(logits: List[Vec], Y: List[int]) -> float:
@@ -692,59 +841,93 @@ def artifact_paths() -> Tuple[str, str]:
             os.path.join(here, "nn_results.json"))
 
 
-def run_pipeline(n_per_class: int, epochs: int, enc_subset: int,
-                 arch: List[int], verbose: bool = True) -> Dict[str, object]:
-    """Train + evaluate + return the full report dict (no files written)."""
-    t_all = time.time()
-    _, mono = chebyshev_fit_gelu(CHEB_A, CHEB_B, CHEB_DEG)
-    gain = activation_gain(mono)
-    cerr = cheb_max_abs_error(mono, CHEB_A, CHEB_B, CHEB_GRID)
+def run_pipeline(epochs: int, enc_subset: int,
+                 arch: List[int], verbose: bool = True, *,
+                 debug_deterministic: bool = False,
+                 chain: Optional[ckks.ChainParams] = None,
+                 s0: Optional[float] = None,
+                 cheb_interval: Optional[Tuple[float, float]] = None,
+                 l2: Optional[float] = None,
+                 bootstrap: bool = False,
+                 train_subset: Optional[int] = None,
+                 gain: Optional[float] = None,
+                 ) -> Dict[str, object]:
+    """Train + evaluate + return the full report dict (no files written).
 
-    pts, lab = gen_spiral(n_per_class, SEED_DATA)
-    Xtr, Ytr, Xte, Yte = train_test_split(pts, lab, TEST_FRAC, SEED_DATA)
-    mlp = MLP(arch, SEED_INIT)
+    Trains on the vendored digits10 train split (``train_subset`` caps it
+    for fast deterministic tests), evaluates plaintext accuracy on the
+    test split, and runs the encrypted subset (first ``enc_subset`` test
+    samples). ``chain`` selects the inference chain (default: caller's
+    responsibility; ``train()`` uses the Phase-4 chain), ``s0`` overrides
+    the inference scale, ``cheb_interval`` the GELU fit interval, ``l2``
+    the training L2, and ``bootstrap`` requests the in-run refresh."""
+    t_all = time.time()
+    dbg = debug_deterministic
+    cheb_a, cheb_b = cheb_interval if cheb_interval else (CHEB_A, CHEB_B)
+    _, mono = chebyshev_fit_gelu(cheb_a, cheb_b, CHEB_DEG)
+    gain = float(gain) if gain is not None else activation_gain(mono)
+    cerr = cheb_max_abs_error(mono, cheb_a, cheb_b, CHEB_GRID)
+
+    Xtr, Ytr, Xte, Yte = load_digits10()
+    if train_subset is not None:
+        Xtr, Ytr = Xtr[:train_subset], Ytr[:train_subset]
+    l2v = TRAIN_L2 if l2 is None else l2
+    mlp = MLP(arch, _entropy_for(SEED_INIT, dbg))
     hist = train_mlp(mlp, mono, Xtr, Ytr, epochs, TRAIN_LR,
-                     TRAIN_NOISE_SIGMA, SEED_NOISE, TRAIN_L2)
+                     TRAIN_NOISE_SIGMA, _entropy_for(SEED_NOISE, dbg),
+                     l2v)
     train_acc = accuracy(mlp, mono, Xtr, Ytr)
     test_acc = accuracy(mlp, mono, Xte, Yte)
 
     Xsub, Ysub = Xte[:enc_subset], Yte[:enc_subset]
     assert len(Xsub) == enc_subset, "need >= enc_subset test samples"
-    enc = encrypted_inference(mlp, mono, gain, Xsub, verbose)
+    s0v = float(s0) if s0 is not None else float(S0)
+    enc = encrypted_inference(mlp, mono, gain, Xsub, verbose,
+                              debug_deterministic=dbg, chain=chain,
+                              s0=s0v, bootstrap=bootstrap)
     enc_acc = subset_accuracy(enc["lge"], Ysub)  # type: ignore[arg-type]
     plain_sub = subset_accuracy(enc["lgp"], Ysub)  # type: ignore[arg-type]
+    chain_name = (chain.name if chain is not None
+                  else ckks.DEFAULT_CHAIN.name)
 
     if verbose:
         print("chebyshev: deg=%d interval=[%.1f, %.1f] maxerr=%.3e gain=2^%.0f"
-              % (CHEB_DEG, CHEB_A, CHEB_B, cerr, math.log2(gain)), flush=True)
+              % (CHEB_DEG, cheb_a, cheb_b, cerr, math.log2(gain)), flush=True)
         print("train: loss %.4f -> %.4f, acc=%.4f (n=%d, %depochs, lr=%g, "
               "noise_sigma=%g, l2=%g)" % (hist[0], hist[-1], train_acc,
                                           len(Xtr), epochs, TRAIN_LR,
-                                          TRAIN_NOISE_SIGMA, TRAIN_L2),
+                                          TRAIN_NOISE_SIGMA, l2v),
               flush=True)
         print("test: plaintext acc=%.4f (n=%d); subset plain=%.4f enc=%.4f "
-              "(n=%d)" % (test_acc, len(Xte), plain_sub, enc_acc, enc_subset),
-              flush=True)
-    return {"arch": arch, "cheb_interval": [CHEB_A, CHEB_B],
-            "cheb_degree": CHEB_DEG, "cheb_mono": mono, "gain": gain,
-            "cheb_max_err": cerr, "cheb_grid": CHEB_GRID,
-            "train": {"n": len(Xtr), "epochs": epochs, "lr": TRAIN_LR,
-                      "noise_sigma": TRAIN_NOISE_SIGMA, "l2": TRAIN_L2,
-                      "loss_first": hist[0],
-                      "loss_last": hist[-1], "acc": train_acc},
-            "test": {"n": len(Xte), "plain_acc": test_acc,
-                     "subset_n": enc_subset, "subset_plain_acc": plain_sub,
-                     "subset_enc_acc": enc_acc},
-            "bits": enc["bits"], "peak": enc["peak"], "err": enc["err"],
-            "lin3_sp": enc["lin3_sp"], "lin3_margin": enc["lin3_margin"],
-            "enc_seconds": enc["seconds"],
-            "seeds": {"data": SEED_DATA, "init": SEED_INIT,
-                      "noise": SEED_NOISE, "key": SEED_KEY, "enc": SEED_ENC,
-                      "rlk": SEED_RLK, "rot3": SEED_ROT3, "rot1": SEED_ROT1,
-                      "refresh": SEED_REFRESH},
-            "mlp": mlp, "Xsub": Xsub, "Ysub": Ysub,
-            "lge": enc["lge"], "lgp": enc["lgp"],
-            "total_seconds": time.time() - t_all}
+              "(n=%d) chain=%s s0=2^%.0f bootstrap=%s"
+              % (test_acc, len(Xte), plain_sub, enc_acc, enc_subset,
+                 chain_name, math.log2(s0v), bootstrap), flush=True)
+    out: Dict[str, object] = {
+        "arch": arch, "cheb_interval": [cheb_a, cheb_b],
+        "cheb_degree": CHEB_DEG, "cheb_mono": mono, "gain": gain,
+        "cheb_max_err": cerr, "cheb_grid": CHEB_GRID,
+        "train": {"n": len(Xtr), "epochs": epochs, "lr": TRAIN_LR,
+                  "noise_sigma": TRAIN_NOISE_SIGMA, "l2": l2v,
+                  "loss_first": hist[0],
+                  "loss_last": hist[-1], "acc": train_acc},
+        "test": {"n": len(Xte), "plain_acc": test_acc,
+                 "subset_n": enc_subset, "subset_plain_acc": plain_sub,
+                 "subset_enc_acc": enc_acc},
+        "bits": enc["bits"], "peak": enc["peak"], "err": enc["err"],
+        "lin3_sp": enc["lin3_sp"], "lin3_margin": enc["lin3_margin"],
+        "chain": chain_name, "s0": s0v, "bootstrap": bootstrap,
+        "enc_seconds": enc["seconds"],
+        "seeds": {"data": SEED_DATA, "init": SEED_INIT,
+                  "noise": SEED_NOISE, "key": SEED_KEY, "enc": SEED_ENC,
+                  "rlk": SEED_RLK, "rlk2": SEED_RLK2,
+                  "rot3": SEED_ROT3, "rot2": SEED_ROT2,
+                  "rot1": SEED_ROT1},
+        "mlp": mlp, "Xsub": Xsub, "Ysub": Ysub,
+        "lge": enc["lge"], "lgp": enc["lgp"],
+        "total_seconds": time.time() - t_all}
+    if bootstrap:
+        out["bootstrap_err"] = enc.get("bootstrap_err")
+    return out
 
 
 def save_artifacts(rep: Dict[str, object]) -> Tuple[str, str]:
@@ -757,25 +940,32 @@ def save_artifacts(rep: Dict[str, object]) -> Tuple[str, str]:
                    "cheb_interval": rep["cheb_interval"],
                    "cheb_degree": rep["cheb_degree"],
                    "cheb_mono": rep["cheb_mono"], "gain": rep["gain"],
+                   "dataset": DIGITS_JSON,
                    "seeds": rep["seeds"]}, f)
     with open(rpath, "w") as f:
-        json.dump(
-            {"arch": rep["arch"], "cheb_interval": rep["cheb_interval"],
-             "cheb_degree": rep["cheb_degree"],
-             "cheb_mono": rep["cheb_mono"], "gain": rep["gain"],
-             "cheb_max_err": rep["cheb_max_err"],
-             "cheb_grid": rep["cheb_grid"],
-             "train": rep["train"], "test": rep["test"],
-             "per_layer_bits": rep["bits"], "per_layer_peak": rep["peak"],
-             "per_layer_err": rep["err"],
-             "lin3_sp": rep["lin3_sp"], "lin3_margin": rep["lin3_margin"],
-             "enc_seconds": rep["enc_seconds"],
-             "total_seconds": rep["total_seconds"],
-             "seeds": rep["seeds"],
-             "samples": [{"y": y,
-                          "plain_logits": lgp, "enc_logits": lge}
-                         for y, lgp, lge in
-                         zip(rep["Ysub"], rep["lgp"], rep["lge"])][:8]}, f)
+        doc = {
+            "arch": rep["arch"], "cheb_interval": rep["cheb_interval"],
+            "cheb_degree": rep["cheb_degree"],
+            "cheb_mono": rep["cheb_mono"], "gain": rep["gain"],
+            "cheb_max_err": rep["cheb_max_err"],
+            "cheb_grid": rep["cheb_grid"],
+            "dataset": DIGITS_JSON,
+            "chain": rep.get("chain"), "s0": rep.get("s0"),
+            "bootstrap": rep.get("bootstrap", False),
+            "train": rep["train"], "test": rep["test"],
+            "per_layer_bits": rep["bits"], "per_layer_peak": rep["peak"],
+            "per_layer_err": rep["err"],
+            "lin3_sp": rep["lin3_sp"], "lin3_margin": rep["lin3_margin"],
+            "enc_seconds": rep["enc_seconds"],
+            "total_seconds": rep["total_seconds"],
+            "seeds": rep["seeds"],
+            "samples": [{"y": y,
+                         "plain_logits": lgp, "enc_logits": lge}
+                        for y, lgp, lge in
+                        zip(rep["Ysub"], rep["lgp"], rep["lge"])][:8]}
+        if rep.get("bootstrap"):
+            doc["bootstrap_err"] = rep.get("bootstrap_err")
+        json.dump(doc, f)
     return wpath, rpath
 
 
@@ -801,20 +991,23 @@ def selftest() -> int:
     print("cheb coeffs: " + str(["%.6g" % c for c in mono]), flush=True)
 
     # -- Stage 2: Halevi-Shoup matvec vs plaintext (small, direct level-1).
-    ctx = ckks.RNSContext()
-    codec = ckks.Codec()
+    # Legacy toy chain with explicit deterministic seeds (test-only).
+    ctx = ckks.RNSContext(chain=ckks.LEGACY_CHAIN)
+    codec = ckks.Codec(ctx.n)
     n, B = 4, 8
     rng = ckks.DetRNG(4242)
     Wt = [[(rng.uniform_float() * 2 - 1) for _ in range(n)] for _ in range(n)]
     bt = [(rng.uniform_float() * 2 - 1) * 0.5 for _ in range(n)]
     X = [[(rng.uniform_float() * 2 - 1) * 1.5 for _ in range(2)]
          for _ in range(B)]
-    sk, pk = ckks.keygen(ctx, seed=4343)
+    sk, pk = ckks.keygen(ctx, seed=4343, debug_deterministic=True)
     rk: Dict[int, Tuple[ckks.KeySwitchKey, int]] = {}
     for k in range(1, n):
-        rk[k] = ckks.rotate_keygen(ctx, sk, k * B, 4400 + k, level=1)
-    pt = ckks.encode_plaintext(ctx, codec, pack_batch(X, n, 2), S0, 1)
-    ct = ckks.encrypt(ctx, pt, pk, seed=4545)
+        rk[k] = ckks.rotate_keygen(ctx, sk, k * B, 4400 + k, level=1,
+                                   debug_deterministic=True)
+    pt = ckks.encode_plaintext(ctx, codec, pack_batch(X, n, 2,
+                                                     codec.slots), S0, 1)
+    ct = ckks.encrypt(ctx, pt, pk, seed=4545, debug_deterministic=True)
     got = unpack_batch(
         ckks.decrypt(ctx, codec,
                      enc_linear(ctx, codec, ct, Wt, bt, n, B, rk), sk),
@@ -826,25 +1019,48 @@ def selftest() -> int:
     check("matvec", err < 1e-3,
           "max slot err=%.3e (bound 1e-3), n=%d B=%d" % (err, n, B))
 
-    # -- Stage 3: tiny train + tiny end-to-end encrypted eval.
-    rep = run_pipeline(n_per_class=20, epochs=400, enc_subset=8,
-                       arch=[2, 4, 4, 2], verbose=False)
-    check("tiny-train", rep["train"]["acc"] >= 0.70,  # type: ignore[index]
-          "train acc=%.4f (bound 0.70)" % rep["train"]["acc"])  # type: ignore[index]
-    check("tiny-enc-acc", rep["test"]["subset_enc_acc"] >= 0.60,  # type: ignore[index]
-          "enc acc=%.4f plain=%.4f (bound 0.60)"  # type: ignore[index]
+    # -- Stage 3: tiny train + tiny end-to-end encrypted eval on the
+    # real benchmark. Deterministic (debug flag + fixed seeds); small
+    # train subset and 2 encrypted samples keep it fast. Uses the L=7
+    # chain (no bootstrap in the selftest path -- bootstrapping is
+    # covered by ckks.py Stage 17 and the train() report).
+    rep = run_pipeline(epochs=60, enc_subset=2,
+                       arch=[64, 8, 8, 10], verbose=False,
+                       debug_deterministic=True,
+                       chain=ckks.NN128_L7_CHAIN,
+                       train_subset=40,
+                       s0=TRAIN_S0, gain=TRAIN_GAIN, l2=TRAIN_L2)
+    check("tiny-train", rep["train"]["acc"] >= 0.80,  # type: ignore[index]
+          "train acc=%.4f (bound 0.80)" % rep["train"]["acc"])  # type: ignore[index]
+    check("tiny-enc-acc", rep["test"]["subset_enc_acc"] >= 0.70,  # type: ignore[index]
+          "enc acc=%.4f plain=%.4f (bound 0.70)"  # type: ignore[index]
           % (rep["test"]["subset_enc_acc"],  # type: ignore[index]
              rep["test"]["subset_plain_acc"]))  # type: ignore[index]
     bits = rep["bits"]
     assert isinstance(bits, dict)
-    check("tiny-bits", all(float(bits[k]) > 6.0 for k in ("act1", "act2", "logits")),
-          "bits=%s (bound >6)" % {k: round(float(bits[k]), 2) for k in bits})
+    check("tiny-bits", all(float(bits[k]) > 10.0 for k in ("act1", "act2", "logits")),
+          "bits=%s (bound >10)" % {k: round(float(bits[k]), 2) for k in bits})
+    errd = rep["err"]
+    assert isinstance(errd, dict)
+    check("tiny-logit-err", float(errd["logits"]) < 1e-2,  # type: ignore[arg-type]
+          "logits err=%.3e (bound 1e-2)" % float(errd["logits"]))  # type: ignore[arg-type]
 
     # -- Stage 4: determinism (same seed -> identical first weight).
-    mlp_a = MLP([2, 4, 4, 2], SEED_INIT)
-    mlp_b = MLP([2, 4, 4, 2], SEED_INIT)
+    mlp_a = MLP([64, 8, 8, 10], SEED_INIT)
+    mlp_b = MLP([64, 8, 8, 10], SEED_INIT)
     check("init-determinism", mlp_a.W[0][0][0] == mlp_b.W[0][0][0],
           "w000=%.6g bit-identical" % mlp_a.W[0][0][0])
+
+    # -- Stage 5: vendored benchmark loader determinism + shape contract.
+    Xtr1, Ytr1, Xte1, Yte1 = load_digits10()
+    Xtr2, Ytr2, Xte2, Yte2 = load_digits10()
+    check("digits-shape", len(Xtr1) == 300 and len(Xte1) == 100
+          and len(Xtr1[0]) == 64 and len(set(Ytr1)) == 10,
+          "train=%d test=%d feats=%d classes=%d"
+          % (len(Xtr1), len(Xte1), len(Xtr1[0]), len(set(Ytr1))))
+    check("digits-determinism", Xtr1 == Xtr2 and Ytr1 == Ytr2
+          and Xte1 == Xte2 and Yte1 == Yte2,
+          "two loads bit-identical")
 
     print("selftest: %s" % ("ALL PASS" if not failures
                             else "FAILURES: " + ",".join(failures)),
@@ -853,17 +1069,37 @@ def selftest() -> int:
 
 
 def train() -> int:
-    rep = run_pipeline(TRAIN_N_PER_CLASS, TRAIN_EPOCHS, ENC_SUBSET, ARCH,
-                       verbose=True)
+    # Phase-4 demo training on the real digits benchmark: 64->8->8->10 MLP
+    # with noise-aware training, then full encrypted inference WITH a
+    # non-interactive bootstrap refresh inside the run (nn-boot128 chain:
+    # encrypt at level 0, bootstrap 0 -> 7, 6-level pipeline 7 -> 1).
+    # n = 64 features needs 64 slots so each packed batch holds B = 1
+    # sample; the 8-sample encrypted subset runs as 8 chunks sharing one
+    # key set. Full-N (32768) key-switching keys still do not fit
+    # plain-Python lists (see MATH.md). Production entropy: no debug flag,
+    # so every model, key, and ciphertext uses fresh CSPRNG draws.
+    chain = ckks.NN128_BOOT_CHAIN
+    print("train: nn-boot128 chain (N=%d, L=%d); encrypted inference with "
+          "in-run bootstrap, %d chunks of %d"
+          % (chain.n, len(chain.data_bits) - 1, TRAIN_ENC_SUBSET, 1),
+          flush=True)
+    rep = run_pipeline(TRAIN_EPOCHS, TRAIN_ENC_SUBSET,
+                       ARCH, verbose=True, debug_deterministic=False,
+                       chain=chain, bootstrap=True,
+                       s0=TRAIN_S0, gain=TRAIN_GAIN, l2=TRAIN_L2)
     wpath, rpath = save_artifacts(rep)
     print("wrote %s" % wpath, flush=True)
     print("wrote %s" % rpath, flush=True)
+    errd = rep["err"]
+    assert isinstance(errd, dict)
     ok = (rep["test"]["plain_acc"] >= 0.80  # type: ignore[index]
-          and rep["test"]["subset_enc_acc"] >= 0.70)  # type: ignore[index]
-    print("train: %s (plain=%.4f enc=%.4f)"  # type: ignore[index]
+          and rep["test"]["subset_enc_acc"] >= 0.70  # type: ignore[index]
+          and float(errd["logits"]) < 1e-2)  # type: ignore[arg-type]
+    print("train: %s (plain=%.4f enc=%.4f logiterr=%.3e)"  # type: ignore[index]
           % ("PASS" if ok else "BELOW BAR",
              rep["test"]["plain_acc"],  # type: ignore[index]
-             rep["test"]["subset_enc_acc"]), flush=True)  # type: ignore[index]
+             rep["test"]["subset_enc_acc"],  # type: ignore[index]
+             float(errd["logits"])), flush=True)  # type: ignore[arg-type]
     return 0 if ok else 1
 
 

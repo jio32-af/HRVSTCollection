@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HRVSTFHE — Encrypted Inference Visualizer</title>
-<meta name="description" content="From-scratch RNS-CKKS homomorphic encryption running a noise-aware MLP on two spirals — fully encrypted inference, visualized. Pure Canvas + vanilla JS, zero dependencies.">
+<meta name="description" content="From-scratch RNS-CKKS homomorphic encryption running a noise-aware MLP on 8x8 digits — fully encrypted inference with an in-run bootstrap refresh, visualized. Pure Canvas + vanilla JS, zero dependencies.">
 <style>
 :root{color-scheme:dark;--bg:#080c1a;--card:#121832;--card2:#0e1430;--line:#263056;--txt:#eef1fd;--mut:#9aa6c7;--acc:#6ee7b7;--acc2:#7aa2ff;--good:#51e08c;--warn:#ffc857;--bad:#ff6b6b;--put:#f472b6}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
@@ -62,7 +62,7 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
 <body>
 <div class="topbar"><div class="topbar-inner">
 <a class="brand" href="../">◍ HRVST<span>FHE</span></a>
-<p class="sub">RNS-CKKS from scratch · encrypted MLP on two spirals · vanilla JS, zero deps</p>
+<p class="sub">RNS-CKKS from scratch · encrypted MLP on 8×8 digits · vanilla JS, zero deps</p>
 <span class="spacer"></span>
 <a class="btn" href="../">← Collection</a>
 <a class="btn" href="https://github.com/jio32-af/HRVSTCollection">GitHub ↗</a>
@@ -73,7 +73,7 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
   <section>
     <h2>Decrypted sample</h2>
     <div class="row"><label for="sample">Test sample</label><input id="sample" type="range" min="0" max="7" step="1" value="0"><output id="sampleVal" for="sample">#0 · y=0</output></div>
-    <p class="note">8 held-out spiral points, plaintext vs encrypted logits from <code>nn_results.json</code>. Softmax is computed live in this page.</p>
+    <p class="note">8 held-out 8×8 digit images, plaintext vs encrypted logits from <code>nn_results.json</code>. Softmax is computed live in this page.</p>
   </section>
   <section>
     <h2>Ciphertext limb</h2>
@@ -81,16 +81,16 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
       <button id="limbC0" aria-pressed="true">c₀ limb 0</button>
       <button id="limbC1" aria-pressed="false">c₁ limb 0</button>
     </div>
-    <p class="note">First 16 of 1024 coefficients, centered mod q₀. Uniform-looking = IND-CPA randomness; decrypts exactly (panel 1, right).</p>
+    <p class="note">First 16 of 128 coefficients, centered mod q₀ (40-bit). Uniform-looking = IND-CPA randomness; decrypts to 2.8e-08 (panel 1, right).</p>
   </section>
   <section>
     <h2>Run facts</h2>
     <dl class="kv">
-      <dt>Scheme</dt><dd>RNS-CKKS, N=1024</dd>
-      <dt>Chain</dt><dd>4 limbs · L=3 levels</dd>
-      <dt>MLP</dt><dd id="archKv">2 → 8 → 8 → 2</dd>
+      <dt>Scheme</dt><dd>RNS-CKKS, N=128</dd>
+      <dt>Chain</dt><dd id="chainKv">24 limbs · L=23 + bootstrap</dd>
+      <dt>MLP</dt><dd id="archKv">64 → 8 → 8 → 10</dd>
       <dt>Train acc</dt><dd class="good" id="trainAcc">—</dd>
-      <dt>Encrypted acc (64)</dt><dd class="good" id="encAcc">—</dd>
+      <dt>Encrypted acc (8)</dt><dd class="good" id="encAcc">—</dd>
       <dt>Cheb max err</dt><dd class="warn" id="chebErr">—</dd>
       <dt>Loss 1st → last</dt><dd id="lossKv">—</dd>
     </dl>
@@ -101,16 +101,16 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
   </section>
   <section>
     <h2>How it works</h2>
-    <p class="note">SIMD diagonal (Halevi–Shoup) matvec on slot rotations, degree-4 Chebyshev GELU, one decrypt/re-encrypt refresh standing in for bootstrapping (the L=3 chain cannot bootstrap). Python engine: <code>ckks.py</code> + <code>nn.py</code>, stdlib only.</p>
+    <p class="note">SIMD diagonal (Halevi–Shoup) matvec on slot rotations, degree-4 Chebyshev GELU, encrypted pipeline with an in-run non-interactive bootstrap refresh (see MATH.md ch. 21). Python engine: <code>ckks.py</code> + <code>nn.py</code>, stdlib only.</p>
   </section>
 </aside>
 
 <div class="main">
   <div class="card">
     <h2>1 · Plaintext slots vs ciphertext coefficients</h2>
-    <p class="hint">Left: the 8 meaningful slots (rest are zero padding). Right: raw encrypted polynomial — same data, visually uniform. Decrypts back exactly.</p>
+    <p class="hint">Left: first 8 of 64 slots (standardized pixels of test digit #0). Right: raw encrypted polynomial — same data, visually uniform. Decrypts back to 2.8e-08.</p>
     <div class="duo">
-      <figure><figcaption>Plaintext slot values (decrypted: <span id="decNote">exact</span>)</figcaption><canvas id="cSlots" class="chart" aria-label="Plaintext slot values bar chart"></canvas></figure>
+      <figure><figcaption>Plaintext slot values (decrypted: <span id="decNote">2.8e-08</span>)</figcaption><canvas id="cSlots" class="chart" aria-label="Plaintext slot values bar chart"></canvas></figure>
       <figure><figcaption id="coeffCap">c₀ limb-0 coefficients, centered mod q₀</figcaption><canvas id="cCoeffs" class="chart" aria-label="Ciphertext coefficients bar chart"></canvas></figure>
     </div>
     <div class="legend">
@@ -120,7 +120,7 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
   </div>
   <div class="card">
     <h2>2 · Bits of precision, layer by layer</h2>
-    <p class="hint">Fixed-point precision surviving each encrypted stage, from the Stage-2 engine report. Activations cost a level each; the final linear layer is range-matched to fit the level-1 modulus.</p>
+    <p class="hint">Fixed-point precision surviving each encrypted stage, from the Phase-4 engine report (in-run bootstrap included). Activations cost a level each; the final linear layer is range-matched to fit the level-1 modulus.</p>
     <canvas id="cBits" class="chart" aria-label="Per-layer precision bar chart"></canvas>
     <table class="num" id="bitsTable" aria-label="Per-layer precision numbers"></table>
   </div>
@@ -145,41 +145,17 @@ footer{color:var(--mut);font-size:13px;padding:18px 0 0}
       <div class="stat"><small>|Δ logit₀|</small><b class="vr" id="pGap">—</b></div>
     </div>
   </div>
-  <div class="formula" id="formulas">RNS-CKKS: ring <code>R = Z_Q[X]/(X^1024+1)</code>, 512 slots, chain of four ~60-bit NTT primes (L=3 levels) · scale <code>S₀ = 2^36</code> · Chebyshev(4) GELU monomials <code>[0, 0.5, 0.256437, 0, −0.0086389]</code> · noise-aware training σ=0.01, Adam lr=0.01, 400 epochs · all randomness from splitmix64 seeds, bit-identical reruns.</div>
+  <div class="formula" id="formulas">RNS-CKKS: ring <code>R = Z_Q[X]/(X^128+1)</code>, 64 slots, chain of one 40-bit + twenty-three 60-bit NTT primes (L=23) · in-run bootstrap 0 → 7 · scale <code>S₀ = 2^34</code>, gain <code>2^19</code> · Chebyshev(4) GELU monomials <code>[0, 0.5, 0.256437, 0, −0.0086389]</code> · noise-aware training σ=0.01, Adam lr=0.01, L2=1e-3, 400 epochs on 300 8×8 digits · all randomness from splitmix64 seeds, bit-identical reruns.</div>
   <script>
 "use strict";
-/* ============ Real Stage-2 engine numbers (embedded, not invented) ============
-   Ciphertext coefficients: fresh RNSContext + keygen(seed 20260704) +
-   encrypt(seed 20260705) of the 8-slot vector below at scale 2^36 (rerun of
-   ckks.py API: RNSContext / Codec / keygen / encode_plaintext / encrypt).
+/* ============ Real engine numbers (embedded, not invented) ============
+   Ciphertext coefficients: fresh RNSContext(nn-boot128) + keygen(seed 20260704) +
+   encrypt(seed 20260705) of test sample 0 (first 8 of 64 standardized 8x8-digit
+   features) at level 0, scale 2^34 (rerun of the ckks.py API: RNSContext /
+   Codec / keygen / encode_plaintext / encrypt). Decrypt err 2.8e-08.
    Everything else: nn_results.json from `python3 nn.py train`
-   (arch 2->8->8->2, seeds 20260701..20260709). */
-const DATA = {
-  slots: [0.5, -0.25, 1.0, -1.5, 0.0, 2.0, -2.0, 0.125],
-  decrypted: [0.5, -0.25, 1.0, -1.5, -0.0, 2.0, -2.0, 0.125],
-  q0: 1152921504606830593,
-  c0: [204427936613421777, 46207161788653958, 626686066423408986, 754966691067016546, 90954398389470928, 894671858507945912, 141206905780009583, 172162432955992018, 684040802407710205, 1027335069143765839, 1013827837259800548, 920628373073060127, 986394471079388594, 1025143685339071064, 1016491895501838735, 973534710581142086],
-  c1: [949156443357829327, 260182438539257060, 855284531689905980, 890084764000880244, 100317245653319266, 863703584170804248, 510915379987776781, 301831237763037297, 577385494708024207, 287509335423300454, 909436047658677368, 356578053439154197, 948662884546517033, 637565754441676435, 421892026825525171, 851412748560743337],
-  bits: {act1: 7.0709282221223875, act2: 5.02663593504925, logits: 5.00976116241805},
-  peak: {act1: 3.2553307706977894, act2: 34.82924905806876, logits: 59.8570442608025},
-  err: {act1: 0.024212165358996174, act2: 1.0685034214311457, logits: 1.857919472812263},
-  chebMaxErr: 0.1222625455450956,
-  chebMono: [0.0, 0.5, 0.2564370406061348, 0.0, -0.008638873974447781],
-  train: {n: 320, epochs: 400, lossFirst: 0.6956222517560846, lossLast: 0.0008902511745701662, acc: 1.0},
-  test: {n: 80, plainAcc: 1.0, subsetN: 64, subsetPlainAcc: 1.0, subsetEncAcc: 1.0},
-  seeds: {data: 20260701, init: 20260702, noise: 20260703, key: 20260704, enc: 20260705, rlk: 20260706, rot3: 20260707, rot1: 20260708, refresh: 20260709},
-  samples: [
-    {y: 0, plain: [1.0786867778490734, -7.145786031152547], enc: [1.257265259459001, -7.314288117191664]},
-    {y: 1, plain: [-5.2855833183071725, 6.060763809932972], enc: [-5.21506337714314, 5.985255283484457]},
-    {y: 1, plain: [-12.705646899520588, 13.056681672491614], enc: [-12.702642647961843, 13.049385702237018]},
-    {y: 1, plain: [-3.6505479920990043, 4.52261326437364], enc: [-3.6295812853932676, 4.495545702646183]},
-    {y: 1, plain: [-7.961728597230112, 4.135465963593747], enc: [-7.888751678630571, 4.07017989557529]},
-    {y: 0, plain: [12.145386192612866, -18.316822651981525], enc: [12.69065489099894, -18.895098038325422]},
-    {y: 1, plain: [-6.102441338804909, 3.3345197302622873], enc: [-6.078770272207241, 3.312845025109744]},
-    {y: 0, plain: [3.6038709159394924, -3.942585670853723], enc: [3.593863545163198, -3.9364576512387854]}
-  ],
-  cheb: {"xs": [-4.0, -3.8, -3.6, -3.4, -3.2, -3.0, -2.8, -2.6, -2.4, -2.2, -2.0, -1.8, -1.6, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0], "gelu": [-0.000127, -0.000275, -0.000573, -0.001146, -0.002199, -0.00405, -0.007154, -0.012119, -0.019674, -0.030588, -0.0455, -0.064675, -0.087679, -0.113059, -0.138084, -0.158655, -0.169484, -0.164552, -0.137831, -0.084148, 0.0, 0.115852, 0.262169, 0.435448, 0.630516, 0.841345, 1.061916, 1.286941, 1.512321, 1.735325, 1.9545, 2.169412, 2.380326, 2.587881, 2.792846, 2.99595, 3.197801, 3.398854, 3.599427, 3.799725, 3.999873], "poly": [-0.108559, 0.001628, 0.072425, 0.109968, 0.120064, 0.108185, 0.079473, 0.038739, -0.00954, -0.061216, -0.112474, -0.159831, -0.200137, -0.23057, -0.248644, -0.252202, -0.239419, -0.208802, -0.159191, -0.089756, 0.0, 0.110244, 0.240809, 0.391198, 0.560581, 0.747798, 0.951356, 1.16943, 1.399863, 1.640169, 1.887526, 2.138784, 2.39046, 2.638739, 2.879473, 3.108185, 3.320064, 3.509968, 3.672425, 3.801628, 3.891441]}
-};
+   (arch 64->8->8->10 on 8x8 digits, in-run bootstrap, seeds 20260702..20260711). */
+const DATA = {"slots": [0.0,-0.254749,-0.21521,0.7211,0.191315,-0.69644,-0.37866,-0.142255],"decrypted": [0.0,-0.254749,-0.21521,0.7211,0.191315,-0.69644,-0.37866,-0.142255],"decryptErr": 2.84815075413114e-08,"q0": 1099511619841,"c0": [42000153398,654998763023,208160738683,980463328323,949669045090,627017749450,921742805901,803264676687,542014639383,487856624957,1017189361320,1070084831519,20302842010,1082128904202,86897810857,292950563081],"c1": [800247935466,752293519810,550543848901,980805934251,110157908351,969895201354,981376797041,1099276863674,263207884070,522756497747,93911815320,450742439256,690648690816,841167555099,486127206206,427044374292],"bits": {"act1": 11.56593330613072,"act2": 11.459574753970902,"logits": 11.74906140569163},"peak": {"act1": 3.9386566377364427,"act2": 3.936887271918793,"logits": 9.055632561952805},"err": {"act1": 0.0012991379479875276,"act2": 0.0013979036567967063,"logits": 0.002630866969457024},"chebMaxErr": 0.1222625455450956,"chebMono": [0.0,0.5,0.2564370406061348,0.0,-0.008638873974447781],"train": {"n": 300,"epochs": 400,"lossFirst": 2.4127052990757054,"lossLast": 0.006687018823431745,"acc": 1.0},"test": {"n": 100,"plainAcc": 0.83,"subsetN": 8,"subsetPlainAcc": 1.0,"subsetEncAcc": 1.0},"chain": "nn-boot128","s0": 17179869184.0,"bootstrap": true,"bootstrapErr": 0.001176183813918223,"lin3Sp": 1.8014398509481984e+16,"seeds": {"data": 20260711,"init": 20260702,"noise": 20260703,"key": 20260704,"enc": 20260705,"rlk": 20260706,"rlk2": 20260710,"rot3": 20260707,"rot2": 20260709,"rot1": 20260708},"samples": [{"y": 0,"plain": [8.113293730803212,-8.770364399105823,-0.84587197971021,-6.982071676873712,-7.886729903373496,2.99430199822815,-0.26162516164297367,1.4084895276802807,-0.5362044433292401,0.10256303925822596],"enc": [8.115144514186062,-8.771026742244375,-0.8454499232784207,-6.984045243996077,-7.887569569322217,2.9949086774416234,-0.26156232450134365,1.4094143581587633,-0.535528854720468,0.10308299125271361]},{"y": 0,"plain": [7.670747226096176,-7.780552890976163,-0.3676367759094571,-7.014547449880039,-6.654261863132768,1.1241604772426743,1.2903743161128514,1.6085909774033844,-0.1625811884789531,-1.262003571157301],"enc": [7.671601800819125,-7.781505214186116,-0.3683639377524228,-7.015515330660066,-6.655488113714782,1.1265044178478312,1.2893748666724894,1.6089206993801686,-0.16283594843617144,-1.260844012696194]},{"y": 0,"plain": [8.569676342140172,-8.899301678866603,0.13087302958752423,-7.450341774696013,-7.599483633812114,1.7950108696646692,0.2244168240143214,1.51236999847655,0.2524895885210783,-0.4367721750442216],"enc": [8.5706872717404,-8.899561728705256,0.13104490990954515,-7.451861588507433,-7.60087297994621,1.7958874574973973,0.22440218685789723,1.5118815340327616,0.25353930778397554,-0.43672339109883823]},{"y": 0,"plain": [2.0532145985159396,-3.5484424088883806,-1.8227256903375881,-3.3117205410733765,0.3174694241920277,-2.469310496750626,1.1238410265783276,1.9511758959330407,-0.0345888195227293,-1.0017836925543573],"enc": [2.0531176621133485,-3.548004974516134,-1.8234851580374112,-3.3125223416674787,0.3156312335622429,-2.466679629781169,1.1249446877090012,1.9501524758599802,-0.0350225938491926,-1.00284238656393]},{"y": 0,"plain": [6.968017690709979,-7.549630211553967,1.2050330428990925,-6.318559037712457,-6.455090932355983,-0.28023874358473577,2.056574595692221,0.6648017039343107,0.6065157720067176,-2.5856260843402215],"enc": [6.9691247319190985,-7.550016011135218,1.20508490379862,-6.319593485918229,-6.45591682827302,-0.2794271736415393,2.0556683299915446,0.664987640187269,0.6071574325504108,-2.58446154613519]},{"y": 0,"plain": [8.72461956953867,-9.055632561952805,0.24604775274844165,-7.539786263780881,-7.88596441044119,2.1394907310250106,-0.05705384256581425,1.4585878736065307,0.34794878515656025,-0.16182878549007879],"enc": [8.72571478977146,-9.056536719747065,0.24642881738159647,-7.541529873347165,-7.888064631186384,2.140752715254783,-0.056434187691205256,1.4580878828386463,0.34873468638570776,-0.16256456089166094]},{"y": 0,"plain": [7.825928720978896,-7.719850725650505,-0.05537449237705416,-7.168543433526915,-6.966359829040054,0.6521634140939807,1.5229238722537624,1.129767590111491,0.28386628479327747,-1.667271966532831],"enc": [7.826821608086761,-7.721038883884358,-0.05608979371696554,-7.169427656836209,-6.967233082369292,0.6539531792091953,1.5219461089239479,1.1302816158015876,0.2835722515679018,-1.6662362030508884]},{"y": 0,"plain": [8.435695406651078,-9.029220310146265,0.19326935055449057,-7.196169297336223,-7.615406397922603,1.7323603337131792,0.30684322884846504,1.4854567884369887,0.042440455739648886,-0.6096231955951813],"enc": [8.437251894193174,-9.029834405840651,0.19286580825059496,-7.198187619515647,-7.617230060427751,1.734266467071214,0.3067690023071321,1.4856118339106419,0.04288137514327759,-0.6091602543962672]}],"cheb": {"xs": [-4.0,-3.8,-3.6,-3.4,-3.2,-3.0,-2.8,-2.6,-2.4,-2.2,-2.0,-1.7999999999999998,-1.6,-1.4,-1.2000000000000002,-1.0,-0.7999999999999998,-0.6000000000000001,-0.3999999999999999,-0.20000000000000018,0.0,0.20000000000000018,0.40000000000000036,0.5999999999999996,0.7999999999999998,1.0,1.2000000000000002,1.4000000000000004,1.5999999999999996,1.7999999999999998,2.0,2.2,2.4000000000000004,2.5999999999999996,2.8,3.0,3.2,3.4000000000000004,3.5999999999999996,3.8,4.0],"gelu": [-0.00012668496733247991,-0.00027492256691532543,-0.0005727909245671903,-0.0011455595033013077,-0.0021988414013307533,-0.00404969409489031,-0.007154364925198186,-0.012119088861668703,-0.019674086219030773,-0.030587584529696902,-0.04550026389635842,-0.06467457440326647,-0.0876788667192928,-0.11305932292727948,-0.13808360426604988,-0.15865525393145707,-0.16948431886671736,-0.16455187065004417,-0.13783130335587035,-0.08414805811217946,0.0,0.11585194188782072,0.26216869664412995,0.43544812934995547,0.6305156811332825,0.8413447460685429,1.0619163957339504,1.286940677072721,1.512321133280707,1.7353254255967332,1.9544997361036416,2.1694124154703034,2.3803259137809696,2.5878809111383307,2.792845635074802,2.99595030590511,3.1978011585986694,3.398854440496699,3.5994272090754325,3.7997250774330844,3.9998733150326675],"poly": [-0.10855908776047496,0.0016281539941720435,0.07242495130889903,0.10996836025515333,0.12006370414376488,0.10818457352494315,0.07947282618827933,0.03873858716274653,-0.0095397512833022,-0.06121552964213148,-0.11247382116662524,-0.15983143187028626,-0.20013690052723582,-0.23057049867221435,-0.2486442306005808,-0.252201833368313,-0.23941877679200754,-0.20880226344887992,-0.15919122867676427,-0.08975634057411379,0.0,0.11024365942588639,0.24080877132323597,0.39119773655111983,0.5605812232079923,0.7477981666316871,0.9513557693994193,1.169429501327786,1.3998630994727637,1.6401685681297136,1.8875261788333748,2.138784470357869,2.390460248716698,2.638738587162746,2.8794728261882794,3.108184573524943,3.320063704143765,3.5099683602551535,3.6724249513088987,3.801628153994172,3.891440912239525]}};
 
 /* ============ Canvas helpers (HiDPI, zero deps) ============ */
 function fit(cv, hCss){
@@ -246,7 +222,7 @@ function drawBits(){
   const pad = {l: 44, r: 10, t: 10, b: 44};
   g.clearRect(0, 0, w, h); axes(g, w, h, pad);
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const mx = 8, bw = iw / rows.length;
+  const mx = Math.max(8, ...rows.map(r => r[1])) * 1.1, bw = iw / rows.length;
   g.font = "11px ui-monospace,monospace";
   rows.forEach((r, i) => {
     const bh = r[1] / mx * ih, cx = pad.l + i * bw + bw / 2;
@@ -259,7 +235,7 @@ function drawBits(){
     g.fillStyle = "#9aa6c7";
     r[0].split("·").forEach((ln, k) => g.fillText(ln.trim(), cx, h - 28 + k * 13));
   });
-  g.fillStyle = "#9aa6c7"; g.textAlign = "left"; g.fillText("8", 4, pad.t + 8); g.fillText("0", 4, pad.t + ih);
+  g.fillStyle = "#9aa6c7"; g.textAlign = "left"; g.fillText(mx.toFixed(0), 4, pad.t + 8); g.fillText("0", 4, pad.t + ih);
   const t = document.getElementById("bitsTable");
   const nm = {act1: "GELU 1 out", act2: "GELU 2 out", logits: "logits"};
   t.innerHTML = "<tr><th>Stage</th><th>Bits</th><th>Peak |x|</th><th>Max err</th></tr>" +
@@ -298,36 +274,40 @@ function drawCheb(){
   g.fillText("max|err| = " + DATA.chebMaxErr.toFixed(4), pad.l + 6, pad.t + 14);
 }
 
-/* ============ Panel 4: class probabilities ============ */
+/* ============ Panel 4: class probabilities (10 digits) ============ */
 function softmax(v){
-  const m = Math.max(...v), e = v.map(x => Math.exp(x - m)), s = e[0] + e[1];
-  return [e[0] / s, e[1] / s];
+  const m = Math.max(...v), e = v.map(x => Math.exp(x - m));
+  const s = e.reduce((a, b) => a + b, 0);
+  return e.map(x => x / s);
 }
 function drawProbs(idx){
-  const s = DATA.samples[idx];
+  const s = DATA.samples[idx], nc = s.plain.length;
   const pp = softmax(s.plain), pe = softmax(s.enc);
   const cv = document.getElementById("cProbs");
   const {g, w, h} = fit(cv, 220);
   const pad = {l: 44, r: 10, t: 10, b: 44};
   g.clearRect(0, 0, w, h); axes(g, w, h, pad);
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const groups = [["plain P0", pp[0], "#6ee7b7"], ["plain P1", pp[1], "#6ee7b7"], ["enc P0", pe[0], "#7aa2ff"], ["enc P1", pe[1], "#7aa2ff"]];
+  const groups = [];
+  for (let c = 0; c < nc; c++) groups.push(["p" + c, pp[c], "#6ee7b7", c]);
+  for (let c = 0; c < nc; c++) groups.push(["e" + c, pe[c], "#7aa2ff", c]);
   const bw = iw / groups.length;
-  g.font = "11px ui-monospace,monospace";
+  g.font = "10px ui-monospace,monospace";
   groups.forEach((gr, i) => {
     const bh = Math.max(2, gr[1] * (ih - 18)), cx = pad.l + i * bw + bw / 2;
+    const bwid = Math.min(bw - 2, 26);
     g.fillStyle = gr[2];
-    g.fillRect(cx - 30, pad.t + ih - bh, 60, bh);
+    g.fillRect(cx - bwid / 2, pad.t + ih - bh, bwid, bh);
     g.fillStyle = "#eef1fd"; g.textAlign = "center";
-    g.fillText(gr[1] >= 0.01 ? gr[1].toFixed(3) : gr[1].toExponential(1), cx, pad.t + ih - bh - 5);
+    if (bwid > 12) g.fillText(gr[1] >= 0.01 ? gr[1].toFixed(3) : gr[1].toExponential(1), cx, pad.t + ih - bh - 5);
     g.fillStyle = "#9aa6c7"; g.fillText(gr[0], cx, h - 24);
-    g.fillText("z=" + (i % 2 ? (i < 2 ? s.plain[1] : s.enc[1]) : (i < 2 ? s.plain[0] : s.enc[0])).toFixed(2), cx, h - 10);
+    if (bwid > 18) g.fillText("z=" + (i < nc ? s.plain[gr[3]] : s.enc[gr[3]]).toFixed(2), cx, h - 10);
   });
   document.getElementById("sampleVal").textContent = "#" + idx + " · y=" + s.y;
-  document.getElementById("pTrue").textContent = "class " + s.y;
-  const ap = pp[0] > pp[1] ? 0 : 1, ae = pe[0] > pe[1] ? 0 : 1;
-  document.getElementById("pPlain").textContent = "class " + ap + (ap === s.y ? " ✓" : " ✗");
-  document.getElementById("pEnc").textContent = "class " + ae + (ae === s.y ? " ✓" : " ✗");
+  document.getElementById("pTrue").textContent = "digit " + s.y;
+  const ap = pp.indexOf(Math.max(...pp)), ae = pe.indexOf(Math.max(...pe));
+  document.getElementById("pPlain").textContent = "digit " + ap + (ap === s.y ? " ✓" : " ✗");
+  document.getElementById("pEnc").textContent = "digit " + ae + (ae === s.y ? " ✓" : " ✗");
   document.getElementById("pGap").textContent = Math.abs(s.plain[0] - s.enc[0]).toFixed(3);
 }
 document.getElementById("sample").addEventListener("input", e => drawProbs(+e.target.value));

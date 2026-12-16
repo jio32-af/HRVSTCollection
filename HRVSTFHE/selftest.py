@@ -58,10 +58,10 @@ BOUND_MULT: float = 1e-3   # stated per mult+relin+rescale budget (Stage 1)
 BOUND_BREAK: float = 1.0   # an error above this on |m|<=0.5 data is garbage
 
 
-def _message() -> List[complex]:
+def _message(nslots: int) -> List[complex]:
     """Small-magnitude deterministic slot vector, M = 0.5 exactly."""
     return [complex(0.5 * ((i % 4) - 1.5) / 1.5, 0.0)
-            for i in range(ckks.SLOTS)]
+            for i in range(nslots)]
 
 
 def _max_abs_err(got: List[complex], want: List[complex]) -> float:
@@ -72,7 +72,7 @@ def _fresh(ctx: ckks.RNSContext, pk: ckks.PublicKey,
            codec: ckks.Codec, msg: List[complex],
            scale: float, level: int, seed: int) -> ckks.Ciphertext:
     pt = ckks.encode_plaintext(ctx, codec, msg, scale, level)
-    return ckks.encrypt(ctx, pt, pk, seed=seed)
+    return ckks.encrypt(ctx, pt, pk, seed=seed, debug_deterministic=True)
 
 
 def main() -> int:
@@ -85,42 +85,94 @@ def main() -> int:
         if not cond:
             failures.append(name)
 
-    msg = _message()
+    # Phase-1 parameter gate: the default chain must verify (128-bit).
+    rep = ckks.verify_chain(ckks.DEFAULT_CHAIN,
+                            list(ckks.DEFAULT_DATA_PRIMES),
+                            ckks.DEFAULT_SPECIAL_PRIME)
+    print("phase1 chain: n=%d limbs=%s special=%d-bit log2Q=%.4f "
+          "log2QP=%.4f he128-bound=%.0f margin=%.2f qsieve-bound=%.0f" % (
+              ckks.DEFAULT_CHAIN.n,
+              [b for b in ckks.DEFAULT_CHAIN.data_bits],
+              ckks.DEFAULT_CHAIN.special_bits, rep["log2_Q"],
+              rep["log2_QP"], rep["he_bound"], rep["margin"],
+              rep["qsieve_bound"]), flush=True)
+    check("phase1-params", rep["log2_QP"] <= rep["he_bound"]
+          and rep["margin"] > 0 and rep["levels"] == 17.0,
+          "log2QP=%.4f <= 881, levels=%.0f" % (rep["log2_QP"],
+                                              rep["levels"]))
+    check("phase1-qsieve-advisory", rep["log2_QP"] > rep["qsieve_bound"],
+          "log2QP=%.4f exceeds conservative qsieve 827 by %.2f bits "
+          "(documented; Task criterion is Table-1 <= 881)"
+          % (rep["log2_QP"], rep["log2_QP"] - rep["qsieve_bound"]))
+
+    # Adversarial stages run on the legacy toy chain (fast, deterministic).
+    lchain = ckks.LEGACY_CHAIN
+    lscale: float = float(1 << lchain.scale_bits)
+    ctx: ckks.RNSContext = ckks.RNSContext(chain=lchain)
+    codec: ckks.Codec = ckks.Codec(ctx.n)
+    legacy_rep = ckks.verify_chain(lchain, ctx.data_primes, None)
+    check("legacy-toy-margin", legacy_rep["margin"] < 0,
+          "legacy log2Q=%.1f >> bound 27: toy only, margin=%.1f"
+          % (legacy_rep["log2_Q"], legacy_rep["margin"]))
+
+    msg = _message(codec.slots)
     m_abs: float = max(abs(x) for x in msg)
     print("message M=max|slot|=%.17g, slots=%d" % (m_abs, len(msg)),
           flush=True)
     check("message-magnitude", m_abs == 0.5, "M=%.17g" % m_abs)
 
-    ctx: ckks.RNSContext = ckks.RNSContext()
-    codec: ckks.Codec = ckks.Codec()
     top: int = ctx.nprimes - 1
     print("modulus bits: %d (chain levels L=%d), limbs=%s"
           % (ctx.Qs[top].bit_length(), top,
              [p.q.bit_length() for p in ctx.primes]), flush=True)
     print("fresh scale D=2^%d, q_last~=2^%.1f" % (
-        int(math.log2(ckks.DEFAULT_SCALE)),
+        int(math.log2(lscale)),
         math.log2(ctx.primes[top].q)), flush=True)
 
-    sk, pk = ckks.keygen(ctx, seed=SEED_KEY)
+    sk, pk = ckks.keygen(ctx, seed=SEED_KEY, debug_deterministic=True)
 
     # -- (a) decryption correctness with explicit error bound. -------------
-    ct0 = _fresh(ctx, pk, codec, msg, ckks.DEFAULT_SCALE, top, SEED_FRESH)
+    ct0 = _fresh(ctx, pk, codec, msg, lscale, top, SEED_FRESH)
     err0 = _max_abs_err(ckks.decrypt(ctx, codec, ct0, sk), msg)
     check("fresh-decrypt", err0 < BOUND_FRESH,
           "max slot err=%.3e (bound %.0e)" % (err0, BOUND_FRESH))
 
     # -- determinism: same seed -> bit-identical ciphertext limbs. ---------
-    ct0b = _fresh(ctx, pk, codec, msg, ckks.DEFAULT_SCALE, top, SEED_FRESH)
+    ct0b = _fresh(ctx, pk, codec, msg, lscale, top, SEED_FRESH)
     check("determinism",
           ct0b.c0 == ct0.c0 and ct0b.c1 == ct0.c1,
           "re-encrypt with seed=%d bit-identical" % SEED_FRESH)
-    ct0c = _fresh(ctx, pk, codec, msg, ckks.DEFAULT_SCALE, top, SEED_DET)
+    ct0c = _fresh(ctx, pk, codec, msg, lscale, top, SEED_DET)
     check("determinism-differs",
           ct0c.c0 != ct0.c0 or ct0c.c1 != ct0.c1,
           "different seed=%d gives different limbs" % SEED_DET)
 
+    # -- (a2) CSPRNG production behavior: fresh draws differ; the seed
+    # gate refuses test-only seeds outside debug_deterministic mode. --
+    pt_live = ckks.encode_plaintext(ctx, codec, msg, lscale, top)
+    ca = ckks.encrypt(ctx, pt_live, pk)
+    cb = ckks.encrypt(ctx, pt_live, pk)
+    check("csprng-live-differs",
+          ca.c0 != cb.c0 or ca.c1 != cb.c1,
+          "two production encrypts differ (fresh entropy)")
+    gate_seed = False
+    try:
+        ckks.keygen(ctx, seed=5)
+    except ValueError:
+        gate_seed = True
+    check("seed-gate", gate_seed,
+          "seed without debug_deterministic=True raises ValueError")
+    gate_noseed = False
+    try:
+        ckks.keygen(ctx, debug_deterministic=True)
+    except ValueError:
+        gate_noseed = True
+    check("seed-required", gate_noseed,
+          "debug_deterministic=True without seed raises ValueError")
+
     # -- (b)+(c) chained mults vs the theoretical recurrence. --------------
-    rlk = {l: ckks.relin_keygen(ctx, sk, seed=SEED_RLK_L + l, level=l)
+    rlk = {l: ckks.relin_keygen(ctx, sk, seed=SEED_RLK_L + l, level=l,
+                                debug_deterministic=True)
            for l in range(top + 1)}
     theory: float = BOUND_FRESH  # E_0
     y: ckks.Ciphertext = ct0
@@ -162,7 +214,8 @@ def main() -> int:
               "AssertionError: %s" % exc)
 
     # -- (c) informational: a 4th multiply still decrypts to garbage. ------
-    rlk0 = ckks.relin_keygen(ctx, sk, seed=SEED_RLK_L + 100, level=0)
+    rlk0 = ckks.relin_keygen(ctx, sk, seed=SEED_RLK_L + 100, level=0,
+                             debug_deterministic=True)
     f4 = _fresh(ctx, pk, codec, msg, y.scale, 0, SEED_FRESH_K + 4)
     y4 = ckks.multiply(ctx, y, f4, rlk0)  # no rescale possible
     mpow5 = [a * b for a, b in zip(mpow, msg)]
