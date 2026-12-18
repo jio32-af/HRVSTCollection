@@ -38,7 +38,9 @@ Contents:
 Standard library + optional NumPy/Numba acceleration. Run
 `python3 ckks.py selftest` for the end-to-end check (deterministic
 test stages pass debug_deterministic=True explicitly) or
-`python3 ckks.py bench` for the per-op timing table.
+`python3 ckks.py bench` for the per-op timing table, or
+`python3 ckks.py eval-digits10 [N]` for plaintext-vs-encrypted
+digits10 accuracy/error/levels/timing (delegates to nn.py).
 """
 
 from __future__ import annotations
@@ -3251,12 +3253,27 @@ def bench() -> int:
     return 0
 
 
+def eval_digits10(argv: List[str]) -> int:
+    """Plaintext vs encrypted digits10 evaluation (delegates to nn.py).
+
+    Lazy import: nn.py imports this module, so importing it at module
+    scope here would be circular. Uses the saved nn_weights.json
+    (run ``python3 nn.py train`` first if absent) and production
+    CSPRNG entropy -- never deterministic debug mode.
+    """
+    import nn as _nn
+    return _nn.eval_digits10_main(argv)
+
+
 def main(argv: List[str]) -> int:
     if len(argv) == 2 and argv[1] == "selftest":
         return selftest()
     if len(argv) == 2 and argv[1] == "bench":
         return bench()
-    print("usage: python3 ckks.py [selftest|bench]", flush=True)
+    if len(argv) >= 2 and argv[1] == "eval-digits10":
+        return eval_digits10(argv)
+    print("usage: python3 ckks.py [selftest|bench|eval-digits10 [subset]]",
+          flush=True)
     return 2
 
 

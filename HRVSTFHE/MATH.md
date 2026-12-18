@@ -549,7 +549,7 @@ normalize on base-7 chains. Legacy toy chain L=3 cannot fit this, so
 the pipeline runs on the `nn-*` chains: `nn-toy64`/`nn-toy128`
 (7×60-bit, base 6) for tests, `nn-toy128-L7` (8×60-bit, base 7,
 prime-choice lever) and `nn-boot128` (`n = 128`, 1×40-bit + 23×60-bit,
-L=23: encrypt at level 0, bootstrap 0 → 7, then the pipeline 7 → 1).
+L=23: encrypt at level 0, bootstrap 0 → 7, then the pipeline 7 → 0).
 Level flow on base 7: boot 0→7, lin1 7→6, act1 6→5, lin2 5→4, normalize
 4→3, act2 3→2, normalize 2→1, lin3 1→0, decrypt (on base 6 the pre-lin3
 normalize is skipped and act2 lands at 1). Key levels thread from the
@@ -1013,7 +1013,7 @@ logit err 4.6e-4, test 0.89.
 
 **Bootstrap in-run.** `nn-boot128` (`n = 128`, 1×40-bit + 23×60-bit,
 L=23) mirrors the proven bootstrap-demo shape: encrypt at level 0,
-bootstrap 0 → 7 (gain +7), pipeline 7 → 1. The input scale is itself a
+bootstrap 0 → 7 (gain +7), pipeline 7 → 0. The input scale is itself a
 lever: `Dc = 2^30` gave boot err 5.9e-3, `Dc = 2^34` gives 3.7e-4
 (**16×**, exactly the EvalMod-gain ratio
 `G = (Ql/2π)/Dc`, 163 → 10; the message `5·2^34 < Q_0/2` still fits).
@@ -1043,3 +1043,43 @@ key-switching defined step). The `nn.py selftest` tiny path
 (`nn-toy128-L7`, 60 epochs, 40-sample subset, 2 encrypted samples)
 enforces err < 1e-2 (measured 1.9e-4) so the goal is now a committed
 regression bound, not a one-off measurement.
+
+## 22. `eval-digits10`: plaintext vs encrypted accuracy (saved weights)
+
+`python3 ckks.py eval-digits10 [N]` (delegates to `nn.eval_digits10`) loads
+the committed `nn_weights.json` without retraining, scores plaintext
+accuracy on the full labeled test split (`test_X_raw`/`test_y`, 100
+samples), then runs encrypted inference on `N` evenly spaced test samples
+(default 8; indices `0, 14, 28, 42, 57, 71, 85, 99`, labels
+`[0, 1, 2, 4, 5, 7, 8, 9]`). Even spacing is required because the vendored
+test split is class-ordered (first 10 labels all 0): the Chapter-21
+training subset is that class-0 prefix, whereas this command measures
+across classes. Chain `nn-boot128` (`ChainParams` in `ckks.py`:
+`n=128`, `data_bits=(40,)+60*23`, `L=23`, `scale_bits=30` chain scale,
+inference scale `TRAIN_S0=2^34` in `nn.py`), bootstrap in-run
+(`BOOT_D=16`, encrypt level 0 → bootstrap → level 7), pipeline 7 → 0
+(7 rescalings consumed, 0 remaining of the top-23 budget after the
+refresh accounting: top 23, bootstrap consumed 16 to land at 7, pipeline
+consumed 7 to land at 0).
+
+One observed production-entropy run (this machine; exact seconds vary
+per run, keygen/encryption use fresh CSPRNG entropy):
+
+- plaintext test accuracy 0.8300 (n=100), plaintext subset 0.7500,
+  encrypted subset 0.7500, prediction agreement 1.0000 (8/8);
+- logit error max 1.367e-01, mean 8.897e-03, plaintext logit peak
+  109.34, peak-relative max err 1.25e-03; per-layer precision logs:
+  act1 err 4.086e-03 at peak 8.5457, act2 err 1.392e-01 at peak 102.75,
+  bootstrap refresh max err 6.566e-04;
+- timing: keygen 33.6 s, encrypt+bootstrap 119.9 s, eval 12.4 s,
+  decrypt 0.1 s, encrypted total 166.1 s (plaintext full test < 0.01 s).
+
+Pass criterion implemented in `nn.eval_digits10`: agreement == 1.0 and
+peak-relative logit error < 1e-2. The absolute 1e-2 logit bound gate in
+`train()` was calibrated on the class-0 prefix subset (|logits| ≤ ~9,
+Chapter 21: err 2.63e-3); across classes the degree-4 GELU polynomial
+extrapolated outside its [-4, 4] fit interval produces |logits| up to
+~1e2, where the same ~1e-3 relative precision yields max absolute error
+above 1e-2 while every argmax still agrees. Both absolute and relative
+errors are printed on every run; no existing assertion was loosened
+(`ckks.py selftest` stages and `train()` gates are unchanged).

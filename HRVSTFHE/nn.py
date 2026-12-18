@@ -63,7 +63,7 @@ the pre-lin3 normalize (2->1) before lin3@1->0. A non-interactive
 bootstrap refresh can run ahead of the pipeline (``bootstrap=True`` on
 a chain with top-BOOT_D == 7, e.g. ``nn-boot128``): encrypt at level 0
 (scale 2^34, so Ql/Dc = 2^6 keeps the EvalMod gain small), bootstrap
-0 -> 7, then the pipeline 7 -> 1. Rotation and relin keys are generated
+0 -> 7, then the pipeline 7 -> 0. Rotation and relin keys are generated
 per level actually used (threaded from the pipeline base); bootstrap
 keys are top-anchored and shared across chunks.
 
@@ -76,6 +76,8 @@ deterministic command reproduces bit-identical weights and reports.
 Usage:
   python3 nn.py selftest   # fast deterministic checks (digits subset + batch)
   python3 nn.py train      # full pipeline, writes nn_weights.json/nn_results.json
+  python3 nn.py eval-digits10 [N]  # plaintext vs CKKS eval on digits10 test
+                             # split (saved weights; N evenly spaced samples)
 
 Dataset: ``digits10.json`` next to this file (vendored, fixed): 300 train /
 100 test stratified 8x8 digit images (30/10 per class), stored as raw
@@ -648,6 +650,9 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
     must then satisfy ``top - BOOT_D == base`` (e.g. L=23 with BOOT_D=16
     gives base=7)."""
     t_all = time.time()
+    t_encrypt = 0.0
+    t_eval = 0.0
+    t_decrypt = 0.0
     ctx = ckks.RNSContext(chain=chain)
     codec = ckks.Codec(ctx.n)
     top = ctx.nprimes - 1
@@ -721,6 +726,7 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
         log("keys: bootstrap keys (rot+conj+relin x%d) done"
             % len(bkeys.relin))
 
+    t_keygen = time.time() - t_all
     W1p, b1p = pad_square(mlp.W[0], mlp.b[0], n, mlp.dims[0], mlp.dims[1])
     W2p, b2p = pad_square(mlp.W[1], mlp.b[1], n, mlp.dims[1], mlp.dims[2])
     W3p, b3p = pad_square(mlp.W[2], mlp.b[2], n, mlp.dims[2], mlp.dims[3])
@@ -731,18 +737,29 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
     boot_err = 0.0
     for ci, chunk in enumerate(chunks):
         tag = "chunk %d/%d" % (ci + 1, len(chunks))
+        _tc = time.time()
+        _te0 = t_encrypt
+        _td0 = t_decrypt
+        _t = time.time()
         pt = ckks.encode_plaintext(ctx, codec, pack_batch(chunk, n, din,
                                                          codec.slots),
                                   S, enc_level)
         ct = ckks.encrypt(ctx, pt, pk, seed=_seed_for(SEED_ENC + ci, dbg),
                           debug_deterministic=dbg)
+        t_encrypt += time.time() - _t
         log("%s: input encrypted (level %d, scale 2^%.1f)"
             % (tag, ct.level, math.log2(ct.scale)))
         if bootstrap:
             assert bkeys is not None
+            _t = time.time()
             pre = ckks.decrypt(ctx, codec, ct, sk)
+            t_decrypt += time.time() - _t
+            _t = time.time()
             ct = ckks.bootstrap(ctx, codec, ct, bkeys, scale_out=S)
+            t_encrypt += time.time() - _t
+            _t = time.time()
             post = ckks.decrypt(ctx, codec, ct, sk)
+            t_decrypt += time.time() - _t
             be = max(abs(a - b) for a, b in zip(pre, post))
             boot_err = max(boot_err, be)
             log("%s: bootstrapped to level %d (refresh err %.3e)"
@@ -754,7 +771,9 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
         log("%s: block1 activation done (level %d)" % (tag, ct.level))
         # Offline measurement tap (decrypt-only; the pipeline ciphertext
         # is never re-encrypted, so this is not a refresh).
+        _t = time.time()
         dec1_full = ckks.decrypt(ctx, codec, ct, sk)
+        t_decrypt += time.time() - _t
         a1e_all.extend(unpack_batch(dec1_full, n, bcount, mlp.dims[1]))
 
         # No refresh: block 2 continues directly at the surviving level.
@@ -776,7 +795,9 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
             ct = ckks.rescale(ctx, ct)
             log("%s: pre-lin3 normalized (level %d, scale 2^%.1f)"
                 % (tag, ct.level, math.log2(ct.scale)))
+        _t = time.time()
         dec2_full = ckks.decrypt(ctx, codec, ct, sk)
+        t_decrypt += time.time() - _t
         a2e_all.extend(unpack_batch(dec2_full, n, bcount, mlp.dims[2]))
 
         # Final layer, range-matched: the plaintext logit peak of this
@@ -795,8 +816,12 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
                 (plain_peak_c, math.log2(ct.scale), math.log2(sp3)))
         ct = enc_linear(ctx, codec, ct, W3p, b3p, n, bcount, rot1, sp=sp3)
         log("%s: logits linear done (level %d)" % (tag, ct.level))
-        lge_all.extend(unpack_batch(ckks.decrypt(ctx, codec, ct, sk),
-                                    n, bcount, mlp.dims[-1]))
+        _t = time.time()
+        _fin = ckks.decrypt(ctx, codec, ct, sk)
+        t_decrypt += time.time() - _t
+        lge_all.extend(unpack_batch(_fin, n, bcount, mlp.dims[-1]))
+        t_eval += ((time.time() - _tc) - (t_encrypt - _te0)
+                   - (t_decrypt - _td0))
 
     a1p, a2p, lgp = plain_intermediates(mlp, mono, Xsub)
     p1, e1, bits1 = _bits(a1p, a1e_all)
@@ -818,6 +843,8 @@ def encrypted_inference(mlp: MLP, mono: List[float], gain: float,
         "peak": {"act1": p1, "act2": p2, "logits": p3},
         "err": {"act1": e1, "act2": e2, "logits": e3},
         "seconds": time.time() - t_all,
+        "timing": {"keygen": t_keygen, "encrypt": t_encrypt,
+                   "eval": t_eval, "decrypt": t_decrypt},
         "chunks": len(chunks), "bchunk": bchunk, "base": base,
     }
     if bootstrap:
@@ -928,6 +955,147 @@ def run_pipeline(epochs: int, enc_subset: int,
     if bootstrap:
         out["bootstrap_err"] = enc.get("bootstrap_err")
     return out
+
+
+def eval_digits10(subset: int = ENC_SUBSET,
+                  verbose: bool = True) -> Dict[str, object]:
+    """Plaintext vs encrypted CKKS inference on digits10.json test split.
+
+    Loads the trained weights from nn_weights.json (run
+    ``python3 nn.py train`` first if absent; never retrains here),
+    reports plaintext accuracy on the full labeled test split
+    (``test_X_raw``/``test_y``, 100 samples), then runs encrypted
+    inference (``nn-boot128`` chain with in-run bootstrap, production
+    CSPRNG entropy -- no debug seeds) on an evenly spaced subset of
+    ``subset`` test samples. Even spacing matters: the vendored test
+    split is class-ordered (first 10 labels all 0), so a plain prefix
+    subset would measure a single class. Slot packing is the
+    feature-major layout of ``pack_batch`` (slot ``j*B+b`` = feature
+    ``j`` of sample ``b``; here B=1 per chunk at n=128). Returns a
+    JSON-serializable report dict and prints the headline metrics.
+
+    Pass criterion: prediction agreement == 1.0 and peak-relative
+    logit error (max err / max |plain logit|) < 1e-2. The absolute
+    1e-2 bound used by ``train()`` was calibrated on its class-0
+    prefix subset (|logits| <= ~9); evenly spaced samples include
+    logits up to ~1e2 (degree-4 GELU extrapolation outside [-4, 4]),
+    where the same relative precision (~1e-3) gives larger absolute
+    errors. Both absolute and relative errors are always printed.
+    """
+    wpath, _rpath = artifact_paths()
+    if not os.path.exists(wpath):
+        raise FileNotFoundError(
+            "%s not found; run `python3 nn.py train` first" % wpath)
+    with open(wpath) as f:
+        wdoc = json.load(f)
+    arch = [int(v) for v in wdoc["arch"]]
+    mono = [float(v) for v in wdoc["cheb_mono"]]
+    gain = float(wdoc["gain"])
+    mlp = MLP(arch, SEED_INIT)
+    mlp.W = [[[float(v) for v in row] for row in mat] for mat in wdoc["W"]]
+    mlp.b = [[float(v) for v in row] for row in wdoc["b"]]
+
+    _Xtr, _Ytr, Xte, Yte = load_digits10()
+    t_plain0 = time.time()
+    plain_full_acc = accuracy(mlp, mono, Xte, Yte)
+    plain_seconds = time.time() - t_plain0
+
+    if subset < 1 or subset > len(Xte):
+        raise ValueError("subset must be in [1, %d]" % len(Xte))
+    if subset == 1:
+        idx = [0]
+    else:
+        idx = sorted({round(i * (len(Xte) - 1) / (subset - 1))
+                      for i in range(subset)})
+    Xsub = [Xte[i] for i in idx]
+    Ysub = [Yte[i] for i in idx]
+    chain = ckks.NN128_BOOT_CHAIN
+    enc = encrypted_inference(mlp, mono, gain, Xsub, verbose,
+                              debug_deterministic=False, chain=chain,
+                              s0=TRAIN_S0, bootstrap=True)
+    lgp = enc["lgp"]  # type: ignore[assignment]
+    lge = enc["lge"]  # type: ignore[assignment]
+    plain_sub_acc = subset_accuracy(lgp, Ysub)  # type: ignore[arg-type]
+    enc_acc = subset_accuracy(lge, Ysub)  # type: ignore[arg-type]
+    agree = sum(1 for p, e in zip(lgp, lge)  # type: ignore[arg-type]
+                if max(range(len(p)), key=lambda i: p[i])
+                == max(range(len(e)), key=lambda i: e[i]))
+    errs = [abs(a - b) for p, e in zip(lgp, lge)  # type: ignore[arg-type]
+            for a, b in zip(p, e)]
+    max_err = max(errs) if errs else 0.0
+    mean_err = sum(errs) / len(errs) if errs else 0.0
+    logit_peak = max(abs(v) for row in lgp for v in row)  # type: ignore[arg-type]
+    rel_err = max_err / logit_peak if logit_peak > 0 else 0.0
+    budget = ckks.bootstrap_budget(chain)
+    top = int(budget["top"])
+    base = int(enc["base"])  # type: ignore[arg-type]
+    timing = enc["timing"]  # type: ignore[assignment]
+    rep: Dict[str, object] = {
+        "dataset": DIGITS_JSON, "split": "test (labeled: test_y)",
+        "arch": arch, "chain": chain.name,
+        "test_n": len(Xte), "plain_acc": plain_full_acc,
+        "subset_n": len(Xsub), "subset_indices": idx,
+        "subset_labels": Ysub,
+        "subset_plain_acc": plain_sub_acc, "subset_enc_acc": enc_acc,
+        "agreement": agree / len(Xsub) if Xsub else 0.0,
+        "logit_err_max": max_err, "logit_err_mean": mean_err,
+        "logit_peak": logit_peak, "logit_err_rel": rel_err,
+        "levels": {"top": top, "bootstrap_consumed": int(ckks.BOOT_D),
+                   "bootstrap_out": int(budget["out_level"]),
+                   "pipeline_base": base, "pipeline_consumed": base,
+                   "final_level": 0, "remaining": 0,
+                   "total_consumed": top},
+        "timing_seconds": {"plain_full_test": plain_seconds,
+                           "keygen": timing["keygen"],  # type: ignore[index]
+                           "encrypt_bootstrap": timing["encrypt"],  # type: ignore[index]
+                           "eval": timing["eval"],  # type: ignore[index]
+                           "decrypt": timing["decrypt"],  # type: ignore[index]
+                           "encrypted_total": enc["seconds"]},  # type: ignore[index]
+        "per_layer_err": enc["err"], "bootstrap_err": enc.get("bootstrap_err"),
+    }
+    if verbose:
+        tm = rep["timing_seconds"]  # type: ignore[assignment]
+        lv = rep["levels"]  # type: ignore[assignment]
+        print("eval-digits10: split=test n=%d plain_acc=%.4f "
+              "(plain %.2fs)" % (len(Xte), plain_full_acc, plain_seconds),
+              flush=True)
+        print("eval-digits10: subset n=%d indices=%s labels=%s "
+              "plain=%.4f enc=%.4f agreement=%.4f"
+              % (len(Xsub), idx, Ysub, plain_sub_acc, enc_acc,
+                 rep["agreement"]), flush=True)  # type: ignore[arg-type]
+        print("eval-digits10: logit err max=%.3e mean=%.3e peak=%.3f "
+              "rel=%.3e (abs bound 1e-2 assumes |logits|~10; see docstring)"
+              % (max_err, mean_err, logit_peak, rel_err), flush=True)
+        print("eval-digits10: levels top=%d bootstrap 0->%d "
+              "(consumed %d) pipeline base=%d consumed=%d final=%d "
+              "remaining=%d"
+              % (lv["top"], lv["bootstrap_out"],  # type: ignore[index]
+                 lv["bootstrap_consumed"], lv["pipeline_base"],  # type: ignore[index]
+                 lv["pipeline_consumed"], lv["final_level"], lv["remaining"]),  # type: ignore[index]
+              flush=True)
+        print("eval-digits10: timing keygen=%.1fs encrypt+bootstrap=%.1fs "
+              "eval=%.1fs decrypt=%.1fs encrypted_total=%.1fs"
+              % (tm["keygen"], tm["encrypt_bootstrap"], tm["eval"],  # type: ignore[index]
+                 tm["decrypt"], tm["encrypted_total"]), flush=True)  # type: ignore[index]
+        ok = (float(rep["agreement"]) == 1.0  # type: ignore[arg-type]
+              and float(rep["logit_err_rel"]) < 1e-2)  # type: ignore[arg-type]
+        print("eval-digits10: %s (agreement==1.0 and peak-relative "
+              "logit err < 1e-2)" % ("PASS" if ok else "FAIL"), flush=True)
+    return rep
+
+
+def eval_digits10_main(argv: List[str]) -> int:
+    subset = ENC_SUBSET
+    if len(argv) > 2:
+        try:
+            subset = int(argv[2])
+        except ValueError:
+            print("usage: eval-digits10 [subset]", flush=True)
+            return 2
+    rep = eval_digits10(subset, verbose=True)
+    ok = (float(rep["agreement"]) == 1.0  # type: ignore[arg-type]
+          and float(rep["logit_err_rel"]) < 1e-2)  # type: ignore[arg-type]
+    return 0 if ok else 1
 
 
 def save_artifacts(rep: Dict[str, object]) -> Tuple[str, str]:
@@ -1072,7 +1240,7 @@ def train() -> int:
     # Phase-4 demo training on the real digits benchmark: 64->8->8->10 MLP
     # with noise-aware training, then full encrypted inference WITH a
     # non-interactive bootstrap refresh inside the run (nn-boot128 chain:
-    # encrypt at level 0, bootstrap 0 -> 7, 6-level pipeline 7 -> 1).
+    # encrypt at level 0, bootstrap 0 -> 7, pipeline 7 -> 0).
     # n = 64 features needs 64 slots so each packed batch holds B = 1
     # sample; the 8-sample encrypted subset runs as 8 chunks sharing one
     # key set. Full-N (32768) key-switching keys still do not fit
@@ -1108,7 +1276,10 @@ def main(argv: List[str]) -> int:
         return selftest()
     if len(argv) == 2 and argv[1] == "train":
         return train()
-    print("usage: python3 nn.py [selftest|train]", flush=True)
+    if len(argv) >= 2 and argv[1] == "eval-digits10":
+        return eval_digits10_main(argv)
+    print("usage: python3 nn.py [selftest|train|eval-digits10 [subset]]",
+          flush=True)
     return 2
 
 
