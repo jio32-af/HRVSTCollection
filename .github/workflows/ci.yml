@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Syntax-check all Python
-        run: python -m compileall -q HRVSTTsp HRVSTNeural HrvstLab
+        run: python -m compileall -q HRVSTTsp HRVSTNeural HRVSTLab
       - name: Ruff (if available)
         run: |
-          pip install ruff -q 2>/dev/null && ruff check HRVSTTsp HRVSTNeural HrvstLab || echo "ruff unavailable, py_compile passed"
+          pip install ruff -q 2>/dev/null && ruff check HRVSTTsp HRVSTNeural HRVSTLab || echo "ruff unavailable, py_compile passed"

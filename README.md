@@ -14,17 +14,21 @@ A curated collection of computational math, physics, AI, and quantitative financ
 
 ## Star Projects
 
-- **Wave Physics Simulator** (`HRVSTWave`) — 2D FDTD wave propagation in the browser.
-- **Pathfinding Lab** (`HRVSTGraph`) — A* vs Dijkstra vs greedy search, visualized.
-- **N-Body Gravity Engine** (`HrvstLab/HRVSTSim`) — Barnes–Hut N-body simulation.
-- **Compression Visualizer** (`HRVSTCompress`) — Huffman and LZW encoding, step by step.
-- **Fourier Drawing Studio** (`HRVSTDraw`) — DFT epicycle drawing.
-- **Black-Hole Orbital Incremental Simulation** (`HRVSTOrbit`) — accretion-disk incremental game.
-- **Monte Carlo Options Pricer** (`HRVSTQuant`) — Monte Carlo powerhouse (GBM, Heston, jumps, variance reduction) with a Black–Scholes lab.
-- **RNS-CKKS Encrypted Inference** (`HRVSTFHE`) — from-scratch RNS-CKKS engine (NTT/CRT codec, key-switching, non-interactive bootstrapping) running a noise-aware MLP on ciphertexts (8×8 digits benchmark, in-run bootstrap). Caveats: encrypted inference takes ~170 s for 8 samples (bootstrap-dominated; the <1 s target is not met); full-N inference is still blocked on key storage and hybrid key-switching; toy chains are not 128-bit secure (only `DEFAULT_CHAIN` carries the Table-1 claim, with the qsieve advisory bound exceeded and documented); cross-class absolute logit error can exceed 1e-2 at |logits| ≈ 109 (peak-relative ≈ 1.7e-3, prediction agreement 1.0); eval uses production entropy, so exact errors and timings vary per run.
-- **Euclidean TSP Solver** (`HRVSTTsp`) — TSP solver with a published 5-page benchmark paper.
-- **Hand-Written Neural Network** (`HRVSTNeural`) — 8-layer MLP in pure Python with hand-written backprop.
-- **Tax-Loss Harvester** (`HrvstLab`) — tax-loss harvesting scanner on real market data.
+Only two projects carry the star: **HRVSTFHE** and **HRVSTLab**.
+
+### HRVSTFHE — RNS-CKKS Encrypted Inference (`HRVSTFHE`)
+
+From-scratch RNS-CKKS homomorphic encryption engine (RNS/NTT/CRT codec, key-switching, rotations, non-interactive bootstrapping) running a noise-aware MLP on ciphertexts (8×8 digits benchmark, in-run bootstrap).
+
+- **What's good:** stdlib-only core with optional NumPy/Numba acceleration and bit-identical fast/pure-Python parity asserted in `selftest`; true non-interactive bootstrapping inside the inference run; documented 128-bit Table-1 parameters (`log2(QP) = 868 ≤ 881`); encrypted-vs-plaintext prediction agreement 1.0 on the eval subset.
+- **Caveats:** encrypted inference takes ~170 s for 8 samples (bootstrap-dominated; the <1 s target is not met); full-N inference is still blocked on key storage and hybrid key-switching; toy chains are not 128-bit secure (only `DEFAULT_CHAIN` carries the Table-1 claim, with the qsieve advisory bound exceeded and documented); cross-class absolute logit error can exceed 1e-2 at |logits| ≈ 109 (peak-relative ≈ 1.7e-3); eval uses production entropy, so exact errors and timings vary per run.
+
+### HRVSTLab — Tax-Loss Harvesting Scanner (`HRVSTLab`)
+
+Tax-loss harvesting scanner on real Yahoo Finance data (S&P 500, NASDAQ, and Russell 1000 universes), with FIFO cost-basis accounting; the Barnes–Hut N-body engine (`HRVSTSim`) lives inside this folder.
+
+- **What's good:** real market data via batched `yfinance` downloads with on-disk price caching; fetch-once/slice-freely analysis (instant threshold re-filtering, CSV import, buy-price override, automatic cost-basis lookup); flagship app linked at the top of this README.
+- **Caveats:** monolith duplication (`App.py` and `MP.py` are byte-identical 3,191-line copies; `Engine.py` and `random_tickers.py` are near-duplicates); no automated tests and no README inside the folder; live-network dependence (`yfinance` rate limits, delisted or missing symbols, results change over time); historical prices are cached forever and can go stale after corporate actions; trades are simulated/random rather than synced from a brokerage (CSV import is the bridge).
 
 ## Tech Stack
 
@@ -94,7 +98,7 @@ HRVSTCollection/
 ├── HRVSTNeural/          # 8-layer MLP in pure Python
 │   ├── network.py, layer.py, activations.py, loss.py
 │   ├── train.py, demo.py
-├── HrvstLab/             # tax-loss harvesting scanner (Streamlit); HRVSTSim/ (Barnes–Hut N-body engine, browser) lives inside
+├── HRVSTLab/             # tax-loss harvesting scanner (Streamlit); HRVSTSim/ (Barnes–Hut N-body engine, browser) lives inside
 ├── requirements.txt
 ├── CONTRIBUTING.md
 └── .github/workflows/ci.yml

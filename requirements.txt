@@ -7,7 +7,7 @@ numpy~=2.5.3
 scipy
 numba
 
-# HrvstLab — market data + app
+# HRVSTLab — market data + app
 flask~=3.1.0
 pandas~=3.0.5
 yfinance~=1.7.0
