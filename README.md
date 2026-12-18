@@ -75,6 +75,15 @@ HRVSTCollection/
 ├── HRVSTOrbit/            # black-hole accretion incremental sim (browser)
 ├── HRVSTQuant/            # Monte Carlo options pricer + Black–Scholes lab (browser)
 ├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP on 8x8 digits, encrypted inference with in-run bootstrap (browser + stdlib Python)
+
+ Caveats: absolute logit error exceeds the old 1e-2 bound cross-class
+  (|logits|≈109 from degree-4 extrapolation) at ~1.7e-3 relative error with
+  perfect agreement — both metrics always printed, and train()'s original gate
+  is unchanged; inference is ~170s/8 samples (bootstrap-dominated, <1s not met);
+  full-N inference remains blocked on key storage/hybrid key-switching; toy
+  chains aren't 128-bit secure; eval uses production entropy so errors/timings
+  vary per run.
+
 ├── HRVSTTsp/             # Euclidean TSP solver + benchmark paper
 │   ├── TSP.py
 │   └── HRVST_TSP_Benchmark_Paper.pdf
