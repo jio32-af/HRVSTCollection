@@ -314,7 +314,7 @@ document.getElementById("sample").addEventListener("input", e => drawProbs(+e.ta
 
 /* ============ Facts + boot ============ */
 document.getElementById("trainAcc").textContent = (DATA.train.acc * 100).toFixed(0) + "% (" + DATA.train.n + " pts)";
-document.getElementById("encAcc").textContent = (DATA.test.subsetEncAcc * 100).toFixed(0) + "% (" + DATA.test.subsetN + " pts)";
+document.getElementById("encAcc").textContent = (DATA.test.subsetEncAcc * 100).toFixed(0) + "% (" + DATA.test.subsetN + " pts, class-0 prefix subset — see eval-digits10 for cross-class)";
 document.getElementById("chebErr").textContent = DATA.chebMaxErr.toFixed(4);
 document.getElementById("lossKv").textContent = DATA.train.lossFirst.toFixed(3) + " → " + DATA.train.lossLast.toExponential(1);
 document.getElementById("seeds").textContent =
