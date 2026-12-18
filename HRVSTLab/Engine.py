@@ -396,20 +396,26 @@ def get_price_at(ticker: str, timestamp: datetime.datetime):
     Tries 5-minute intraday data first, then falls back to daily data.
     Returns the price as a float, or None when no data is available.
 
-    Hits are cached on disk forever: history never changes, so refreshes,
-    triage re-runs, and redeploys never re-fetch the same date twice.
+    Disk caching mirrors batch_buy_prices: only dates more than 30
+    days old are read from / written to the disk cache (older
+    history is stable barring corporate actions, which Yahoo
+    reprices retroactively); recent dates always refetch.
     """
     key = None
+    cacheable = False
     try:
         day = timestamp.date() if isinstance(timestamp, datetime.datetime) else timestamp
+        cutoff = datetime.datetime.now().date() - datetime.timedelta(days=30)
+        cacheable = day <= cutoff
         key = f"PX|{(ticker or '').strip().upper()}|{day.isoformat()}"
-        hit = _disk_cache_read().get(key)
-        if hit is not None:
-            return float(hit)
+        if cacheable:
+            hit = _disk_cache_read().get(key)
+            if hit is not None:
+                return float(hit)
     except Exception:
         pass
     price = _get_price_at_uncached(ticker, timestamp)
-    if price is not None and key is not None:
+    if price is not None and key is not None and cacheable:
         try:
             _disk_cache_write({key: float(price)})
         except Exception:

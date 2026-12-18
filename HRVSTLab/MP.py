@@ -165,8 +165,8 @@ class _StShim(_Element):
 st = _StShim()
 
 # Fill in your credentials below, then leave the rest alone.
-GA_MEASUREMENT_ID = "G-DM53GE2RML"  # <-- your G- ID
-GA_API_SECRET = "c-r7qqyHQkOf7a3g28hevg"  # <-- your API secret from GA4 Admin
+GA_MEASUREMENT_ID = os.environ.get("GA_MEASUREMENT_ID", "G-DM53GE2RML")
+GA_API_SECRET = os.environ.get("GA_API_SECRET", "")  # set in env; never commit secrets
 
 
 def track_streamlit_view():
@@ -1482,9 +1482,16 @@ def tape_html():
             tickers = rt.load_tickers("NASDAQ")[:100]
         except Exception:
             tickers = []
-        quotes = _tape_quotes_fast(tickers) if tickers else {}
-        st.session_state.tape = (tickers, quotes)
-    tickers, quotes = st.session_state.tape
+        if st._capture is None:
+            # Import-time shim render (not a real page render):
+            # never do network I/O at import, and don't cache the
+            # empty result -- real renders fetch and cache below.
+            quotes = {}
+        else:
+            quotes = _tape_quotes_fast(tickers) if tickers else {}
+            st.session_state.tape = (tickers, quotes)
+    else:
+        tickers, quotes = st.session_state.tape
     items = []
     for t in tickers:
         safe = html_lib.escape(t)
