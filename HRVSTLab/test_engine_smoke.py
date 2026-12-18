@@ -52,8 +52,8 @@ def main() -> int:
     txns = Engine.generate_transactions(num_transactions=25, budget=50000.0)
     assert len(txns) == 25, len(txns)
     assert all(isinstance(t, Engine.Transaction) for t in txns)
-    # NOTE: generation appends in attempt order, so timestamps are
-    # not guaranteed sorted (known caveat; see HRVSTLab README).
+    timestamps = [t.timestamp for t in txns]
+    assert timestamps == sorted(timestamps), "must be chronological"
     print("PASS generate-transactions")
 
     print("smoke: ALL PASS")

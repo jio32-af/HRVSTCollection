@@ -1081,6 +1081,12 @@ def eval_digits10(subset: int = ENC_SUBSET,
               and float(rep["logit_err_rel"]) < 1e-2)  # type: ignore[arg-type]
         print("eval-digits10: %s (agreement==1.0 and peak-relative "
               "logit err < 1e-2)" % ("PASS" if ok else "FAIL"), flush=True)
+    epath = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "eval_results.json")
+    with open(epath, "w") as f:
+        json.dump(rep, f, indent=1, sort_keys=True)
+    if verbose:
+        print("eval-digits10: wrote %s" % epath, flush=True)
     return rep
 
 

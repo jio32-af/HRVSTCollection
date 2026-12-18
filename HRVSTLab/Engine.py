@@ -476,8 +476,13 @@ def generate_transactions(num_transactions: int = 10, budget: float = 50000.0) -
     else:
         pbar = None
     
-    # Start from earliest date and move forward
+    # Start from earliest date and move forward. Increments are
+    # scaled to the requested count so the 2020->today span fits
+    # even with skipped attempts (weekends, missing prices);
+    # transactions therefore stay chronologically ordered.
     current_date = datetime.datetime(2020, 1, 1)
+    _span_days = max(1, (datetime.datetime.now() - current_date).days)
+    _max_step = max(1, _span_days // max(4 * num_transactions, 1))
     
     while len(transactions) < num_transactions and attempts < max_attempts:
         attempts += 1
@@ -487,11 +492,11 @@ def generate_transactions(num_transactions: int = 10, budget: float = 50000.0) -
             print(f"Progress: {len(transactions)}/{num_transactions} transactions", end='\r')
         
         # Generate timestamp that moves forward in time
-        days_to_add = random.randint(1, 180)  # Add 1-180 days
+        days_to_add = random.randint(1, _max_step)
         current_date = current_date + datetime.timedelta(days=days_to_add)
-        
+
         if current_date > datetime.datetime.now():
-            current_date = datetime.datetime(2020, 1, 1)  # Reset if we go too far
+            break  # Span exhausted; return what we have, in order
         
         # Generate time during trading hours
         random_hour = random.randint(9, 15)
