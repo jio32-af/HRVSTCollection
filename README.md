@@ -12,6 +12,20 @@ A curated collection of computational math, physics, AI, and quantitative financ
 * **3 Python flagships** — a tax-loss harvester on real market data, a TSP solver with a published 5-page benchmark paper, and an 8-layer neural net with hand-written backprop.
 * **Real benchmarks** — 400-trial TSP study (0.000%–0.066% optimality gap), loss curves, and fail-case logs kept in-repo.
 
+## Star Projects
+
+- **Wave Physics Simulator** (`HRVSTWave`) — 2D FDTD wave propagation in the browser.
+- **Pathfinding Lab** (`HRVSTGraph`) — A* vs Dijkstra vs greedy search, visualized.
+- **N-Body Gravity Engine** (`HRVSTSim`) — Barnes–Hut N-body simulation.
+- **Compression Visualizer** (`HRVSTCompress`) — Huffman and LZW encoding, step by step.
+- **Fourier Drawing Studio** (`HRVSTDraw`) — DFT epicycle drawing.
+- **Black-Hole Orbital Incremental Simulation** (`HRVSTOrbit`) — accretion-disk incremental game.
+- **Monte Carlo Options Pricer** (`HRVSTQuant`) — Monte Carlo powerhouse (GBM, Heston, jumps, variance reduction) with a Black–Scholes lab.
+- **RNS-CKKS Encrypted Inference** (`HRVSTFHE`) — from-scratch RNS-CKKS engine (NTT/CRT codec, key-switching, non-interactive bootstrapping) running a noise-aware MLP on ciphertexts (8×8 digits benchmark, in-run bootstrap). Caveats: encrypted inference takes ~170 s for 8 samples (bootstrap-dominated; the <1 s target is not met); full-N inference is still blocked on key storage and hybrid key-switching; toy chains are not 128-bit secure (only `DEFAULT_CHAIN` carries the Table-1 claim, with the qsieve advisory bound exceeded and documented); cross-class absolute logit error can exceed 1e-2 at |logits| ≈ 109 (peak-relative ≈ 1.7e-3, prediction agreement 1.0); eval uses production entropy, so exact errors and timings vary per run.
+- **Euclidean TSP Solver** (`HRVSTTsp`) — TSP solver with a published 5-page benchmark paper.
+- **Hand-Written Neural Network** (`HRVSTNeural`) — 8-layer MLP in pure Python with hand-written backprop.
+- **Tax-Loss Harvester** (`HrvstLab`) — tax-loss harvesting scanner on real market data.
+
 ## Tech Stack
 
 * Python (NumPy, SciPy, Numba, pandas, yfinance, Flask) for solvers and finance
@@ -74,7 +88,7 @@ HRVSTCollection/
 ├── HRVSTDraw/            # DFT epicycle studio (browser)
 ├── HRVSTOrbit/            # black-hole accretion incremental sim (browser)
 ├── HRVSTQuant/            # Monte Carlo options pricer + Black–Scholes lab (browser)
-├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP on 8x8 digits, encrypted inference with in-run bootstrap (browser + stdlib Python)
+├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP on 8×8 digits, encrypted inference with in-run bootstrap (browser + stdlib Python)
 ├── HRVSTTsp/             # Euclidean TSP solver + benchmark paper
 │   ├── TSP.py
 │   └── HRVST_TSP_Benchmark_Paper.pdf
