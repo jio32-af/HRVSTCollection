@@ -16,7 +16,7 @@ A curated collection of computational math, physics, AI, and quantitative financ
 
 - **Wave Physics Simulator** (`HRVSTWave`) — 2D FDTD wave propagation in the browser.
 - **Pathfinding Lab** (`HRVSTGraph`) — A* vs Dijkstra vs greedy search, visualized.
-- **N-Body Gravity Engine** (`HRVSTSim`) — Barnes–Hut N-body simulation.
+- **N-Body Gravity Engine** (`HrvstLab/HRVSTSim`) — Barnes–Hut N-body simulation.
 - **Compression Visualizer** (`HRVSTCompress`) — Huffman and LZW encoding, step by step.
 - **Fourier Drawing Studio** (`HRVSTDraw`) — DFT epicycle drawing.
 - **Black-Hole Orbital Incremental Simulation** (`HRVSTOrbit`) — accretion-disk incremental game.
@@ -83,19 +83,26 @@ HRVSTCollection/
 ├── index.html            # landing page (GitHub Pages)
 ├── HRVSTWave/            # 2D FDTD wave simulator (browser)
 ├── HRVSTGraph/           # A* vs Dijkstra vs Greedy lab (browser)
-├── HRVSTSim/             # Barnes–Hut N-body engine (browser)
 ├── HRVSTCompress/        # Huffman + LZW visualizer (browser)
 ├── HRVSTDraw/            # DFT epicycle studio (browser)
 ├── HRVSTOrbit/            # black-hole accretion incremental sim (browser)
 ├── HRVSTQuant/            # Monte Carlo options pricer + Black–Scholes lab (browser)
 ├── HRVSTFHE/             # RNS-CKKS engine + noise-aware MLP on 8×8 digits, encrypted inference with in-run bootstrap (browser + stdlib Python)
+
+ Caveats: absolute logit error exceeds the old 1e-2 bound cross-class
+  (|logits|≈109 from degree-4 extrapolation) at ~1.7e-3 relative error with
+  perfect agreement — both metrics always printed, and train()'s original gate
+  is unchanged; inference is ~170s/8 samples (bootstrap-dominated, <1s not met);
+  full-N inference remains blocked on key storage/hybrid key-switching; toy
+  chains aren't 128-bit secure; eval uses production entropy so errors/timings
+  vary per run.
 ├── HRVSTTsp/             # Euclidean TSP solver + benchmark paper
 │   ├── TSP.py
 │   └── HRVST_TSP_Benchmark_Paper.pdf
 ├── HRVSTNeural/          # 8-layer MLP in pure Python
 │   ├── network.py, layer.py, activations.py, loss.py
 │   ├── train.py, demo.py
-├── HrvstLab/             # tax-loss harvesting scanner (Streamlit)
+├── HrvstLab/             # tax-loss harvesting scanner (Streamlit); HRVSTSim/ (Barnes–Hut N-body engine, browser) lives inside
 ├── requirements.txt
 ├── CONTRIBUTING.md
 └── .github/workflows/ci.yml
