@@ -28,7 +28,7 @@ From-scratch RNS-CKKS homomorphic encryption engine (RNS/NTT/CRT codec, key-swit
 Tax-loss harvesting scanner on real Yahoo Finance data (S&P 500, NASDAQ, and Russell 1000 universes), with FIFO cost-basis accounting; the Barnes–Hut N-body engine (`HRVSTSim`) lives inside this folder.
 
 - **What's good:** real market data via batched `yfinance` downloads with on-disk price caching; fetch-once/slice-freely analysis (instant threshold re-filtering, CSV import, buy-price override, automatic cost-basis lookup); flagship app linked at the top of this README.
-- **Caveats:** monolith duplication (`App.py` and `MP.py` are byte-identical 3,191-line copies; `Engine.py` and `random_tickers.py` are near-duplicates); no automated tests and no README inside the folder; live-network dependence (`yfinance` rate limits, delisted or missing symbols, results change over time); historical prices are cached forever and can go stale after corporate actions; trades are simulated/random rather than synced from a brokerage (CSV import is the bridge).
+- **Caveats:** large monolith modules (`MP.py`, `Engine.py`) with a legacy Streamlit-era top-level flow, guarded by offline smoke tests rather than a full suite; live-network dependence (`yfinance` rate limits, delisted or missing symbols, results change over time); prices older than 30 days are disk-cached and can go stale after corporate actions; trades are simulated/random rather than synced from a brokerage (CSV import is the bridge).
 
 ## Tech Stack
 

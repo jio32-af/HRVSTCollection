@@ -34,9 +34,12 @@ python3 test_engine_smoke.py
 
 - Live-network dependence: `yfinance` rate limits, delisted or
   missing symbols, and results that change over time.
-- Historical prices are cached on disk forever and can go stale
-  after corporate actions (splits/dividends).
+- Prices older than 30 days are disk-cached; older history can
+  go stale after corporate actions (splits/dividends reprice
+  retroactively, so treat cached closes as approximate).
 - Trades are simulated/random unless holdings are imported
   (CSV import / manual entry).
-- Large monolith modules (`MP.py`, `Engine.py`); behavior is
-  guarded by the smoke tests above, not a full test suite.
+- Large monolith modules (`MP.py`, `Engine.py`) with a legacy
+  Streamlit-era top-level flow; behavior is guarded by the
+  smoke tests above, not a full test suite. Set `GA_API_SECRET`
+  in the environment (never commit secrets).

@@ -1,0 +1,65 @@
+{
+ "agreement": 1.0,
+ "arch": [
+  64,
+  8,
+  8,
+  10
+ ],
+ "bootstrap_err": 0.0011199224876307574,
+ "chain": "nn-boot128",
+ "dataset": "digits10.json",
+ "levels": {
+  "bootstrap_consumed": 16,
+  "bootstrap_out": 7,
+  "final_level": 0,
+  "pipeline_base": 7,
+  "pipeline_consumed": 7,
+  "remaining": 0,
+  "top": 23,
+  "total_consumed": 23
+ },
+ "logit_err_max": 0.1820515093821342,
+ "logit_err_mean": 0.012055267047715756,
+ "logit_err_rel": 0.001665003462176679,
+ "logit_peak": 109.34001851511833,
+ "per_layer_err": {
+  "act1": 0.005222742093247135,
+  "act2": 0.18204467881581365,
+  "logits": 0.1820515093821342
+ },
+ "plain_acc": 0.83,
+ "split": "test (labeled: test_y)",
+ "subset_enc_acc": 0.75,
+ "subset_indices": [
+  0,
+  14,
+  28,
+  42,
+  57,
+  71,
+  85,
+  99
+ ],
+ "subset_labels": [
+  0,
+  1,
+  2,
+  4,
+  5,
+  7,
+  8,
+  9
+ ],
+ "subset_n": 8,
+ "subset_plain_acc": 0.75,
+ "test_n": 100,
+ "timing_seconds": {
+  "decrypt": 0.12479162216186523,
+  "encrypt_bootstrap": 116.83279728889465,
+  "encrypted_total": 161.79721808433533,
+  "eval": 12.126739978790283,
+  "keygen": 32.71264910697937,
+  "plain_full_test": 0.0019199848175048828
+ }
+}
