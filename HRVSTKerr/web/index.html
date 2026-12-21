@@ -90,9 +90,9 @@
              aria-valuetext="Spin a/M 0.950">
     </div>
     <div class="row">
-      <label for="incl">Inclination (θ₀) <span class="val" id="inclVal">84°</span></label>
-      <input id="incl" type="range" min="5" max="90" step="0.5" value="83.5"
-             aria-valuetext="Inclination 83.5 degrees">
+      <label for="incl">Inclination (θ₀) <span class="val" id="inclVal">82°</span></label>
+      <input id="incl" type="range" min="5" max="90" step="0.5" value="82"
+             aria-valuetext="Inclination 82 degrees">
     </div>
     <div class="row">
       <label for="expo">Exposure <span class="val" id="expoVal">×1.10</span></label>
@@ -187,23 +187,29 @@ float fbm(vec3 p) {
   return s;
 }
 vec3 gargantuaRamp(float t) {
-  /* Warm Gargantua blackbody ramp (never gray, never cold white):
-     #3a1202 -> #d95b16 -> #ffb84d -> #fff5dc. */
-  vec3 c0 = vec3(0.227, 0.071, 0.008);
-  vec3 c1 = vec3(0.851, 0.357, 0.086);
+  /* Physical blackbody ramp driven by T(r)*g: deep crimson /
+     burnt orange (receding) -> bright amber-gold -> incandescent
+     white-cyan (approaching hotspot).  Never flat gray: the
+     ACES curve (composite pass) rolls highlights off instead of
+     clipping them to uniform white. */
+  vec3 c0 = vec3(0.290, 0.051, 0.020);
+  vec3 c1 = vec3(0.910, 0.392, 0.110);
   vec3 c2 = vec3(1.0, 0.722, 0.302);
-  vec3 c3 = vec3(1.0, 0.961, 0.863);
+  vec3 c3 = vec3(0.910, 0.957, 1.0);
   vec3 c = mix(c0, c1, smoothstep(0.0, 0.45, t));
   c = mix(c, c2, smoothstep(0.45, 0.75, t));
   c = mix(c, c3, smoothstep(0.75, 1.0, t));
   return c;
 }
 vec3 stars(vec3 dir) {
-  /* Crisp pinpoint stars (tiny cells; lensed by the geodesic path
-     itself, so they warp near the Einstein radius). */
-  vec3 cell = floor(dir * 260.0);
-  float h = hash12(cell.xy + cell.z * 57.0);
-  float star = smoothstep(0.9985, 1.0, h);
+  /* Round pinpoint stars (radial falloff within the cell; lensed
+     by the geodesic path itself, so they warp near the Einstein
+     radius). */
+  vec3 q = dir * 260.0;
+  vec3 ip = floor(q);
+  vec3 fp = fract(q) - 0.5;
+  float h = hash12(ip.xy + ip.z * 57.0);
+  float star = smoothstep(0.42, 0.08, length(fp)) * step(0.9985, h);
   return vec3(0.75, 0.78, 0.88) * star * 0.55;
 }
 
@@ -366,11 +372,11 @@ void main() {
              sampling + high lane frequency reads as grain/stipple). */
           vec3 np3 = vec3(cos(ang) * 1.7, sin(ang) * 1.7, log(rr) * 2.3);
           float turb = fbm(np3 + vec3(rr * 0.35, -rr * 0.22, 0.0));
-          float lane = 0.45 + 0.55 * pow(
-            0.5 + 0.5 * sin(rr * 14.0 + turb * 5.0), 2.0);
+          float lane = 0.38 + 0.62 * pow(
+            0.5 + 0.5 * sin(rr * 17.0 + turb * 6.0), 2.5);
           float heat = clamp(pow(clamp(prof, 0.0, 1.0), 0.35)
                              * (0.45 + 0.55 * lane), 0.0, 1.0);
-          float heatObs = clamp(heat * (0.30 + 0.70 * gf), 0.0, 1.0);
+          float heatObs = clamp(heat * (0.25 + 0.85 * gf), 0.0, 1.0);
           vec3 c3 = gargantuaRamp(heatObs);
           float inten = (gf * gf * gf * gf) * prof * lane
                         * (0.55 + 0.55 * turb) * transmit * 2.6;
@@ -555,8 +561,8 @@ function makeFbo(gl, w, h, internalFormat, type) {
 }
 
 const state = {
-  spin: 0.95, inclDeg: 83.5, exposure: 1.1, disk: true,
-  quality: "perf", camR: 28.0, camPhi: 0.0,
+  spin: 0.95, inclDeg: 82.0, exposure: 1.1, disk: true,
+  quality: "perf", camR: 26.0, camPhi: 0.0,
   velPhi: 0.0, velTheta: 0.0, thetaOff: 0.0,
   dragging: false, lastX: 0, lastY: 0, pointers: new Map(),
   pinchDist: 0, frame: 0, isco: 1.5, hdr: true,
@@ -647,12 +653,12 @@ function renderFrame(r, nowSec) {
   gl.uniform1f(uni(gl, r.scenePr, "uTime"), nowSec);
   gl.uniform1f(uni(gl, r.scenePr, "uDiskOn"), state.disk ? 1.0 : 0.0);
   gl.uniform1i(uni(gl, r.scenePr, "uSteps"),
-               state.quality === "ultra" ? 700 : 400);
+               state.quality === "ultra" ? 700 : 350);
   gl.uniform1f(uni(gl, r.scenePr, "uRoll"), 0.384); /* ~22 degrees */
   // Sub-pixel jitter is computed in-shader from a stable per-pixel
   // hash (temporal jitter caused crawling grain on the ring).
   gl.uniform1f(uni(gl, r.scenePr, "uIsco"), state.isco);
-  gl.uniform1f(uni(gl, r.scenePr, "uRout"), 20.0);
+  gl.uniform1f(uni(gl, r.scenePr, "uRout"), 18.0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   /* --- bloom: separable Gaussian at half res with per-tap
          luminance threshold (smoothstep 1.0..1.6 in BLUR_FS), so
@@ -787,7 +793,7 @@ function bindControls() {
     e.preventDefault();
   });
 }
-function clampR(r) { return Math.min(Math.max(r, 9.0), 50.0); }
+function clampR(r) { return Math.min(Math.max(r, 8.5), 45.0); }
 function clampTheta(d) { return Math.min(Math.max(d, -70.0), 70.0); }
 function announceQuality() {
   statusEl.textContent = statusText(0);
