@@ -44,3 +44,31 @@ Gate 1 results (M = 1):
 - pytest (Phase-1 subset): 8 passed.
 
 Next actions: Phase 2 geodesic integrator.
+
+---
+
+## Phase 2 — Null Geodesic Integrator (`geodesic_integrator.py`) ✔
+
+Implemented: Hamiltonian RHS from exact analytic metric derivatives
+(p_t, p_phi exact constants), adaptive Dormand–Prince RK45 with
+scaled error control (default rtol 1e-12), Gram–Schmidt ZAMO tetrad
+camera (`camera_state`), horizon-capture / escape / disk-crossing
+termination with crossing refinement (integration continues past
+crossings for secondary images), invariant monitors (`hamiltonian`,
+`carter_Q`, `constants`). Null-cone constraint projection adjusts
+p_r only after each accepted step (closest root of the H = 0
+quadratic); pre-projection drift is tracked honestly as
+`max_H_drift_raw`.
+
+Gate 2 results (full run, /tmp/gate2_check.py, seed 20261221,
+1000 rays, a ∈ {0, 0.5, 0.9, 0.99}, r0 ∈ [25, 60]M):
+- Worst projected |ΔH| = 1.746e-10 (< 1e-7 ✔); worst |ΔQ| = 1.399e-09
+  (< 1e-7 ✔); statuses escaped 490 / captured 510; 261.5 s.
+  Without projection worst raw |ΔH| was 9.5e-6 (long near-critical
+  spirals; tolerance tightening alone did not fix it — 1e-13 was
+  worse, 1.17e-5 — hence projection, disclosed here and in code).
+- Schwarzschild shadow b_crit by bisection (28 iterations):
+  measured 5.1961524197 vs 3√3 = 5.1961524227, rel err 5.8e-10 (< 1e-4 ✔).
+- pytest: 12 passed (Phase 1 + Phase 2 subsets).
+
+Next actions: Phase 3 disk + GW + full test suite.

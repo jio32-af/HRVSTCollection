@@ -85,3 +85,63 @@ def test_photon_sphere_radii_equatorial():
 def test_schwarzschild_bcrit_value():
     assert km.schwarzschild_bcrit(1.0) == pytest.approx(5.196152422706632, rel=1e-14)
     assert km.schwarzschild_bcrit(2.5) == pytest.approx(2.5 * 3 * math.sqrt(3), rel=1e-14)
+
+
+# ---------------- Phase 2: geodesic integrator ----------------
+
+import geodesic_integrator as gi  # noqa: E402
+
+
+def test_camera_ray_is_null():
+    st = gi.camera_state(30.0, 1.1, 0.0, 0.05, 0.02, 1.0, 0.9)
+    assert abs(gi.hamiltonian(st, 1.0, 0.9)) < 1e-12
+
+
+def test_geodesic_invariants_near_critical():
+    # Subset of Gate 2 (full 1000-ray run logged in PROGRESS.md):
+    # near-critical Kerr rays must keep |H| and Carter Q drifts
+    # below 1e-7 (projected H; raw drift tracked separately).
+    cases = [
+        (0.9, 30.0, 1.26, 0.05, 0.02),
+        (0.99, 40.0, 1.40, 0.12, -0.06),
+        (0.0, 40.0, math.pi / 2, 0.13, 0.0),
+        (0.5, 25.0, 0.8, -0.10, 0.08),
+    ]
+    for a, r0, th0, sx, sy in cases:
+        st = gi.camera_state(r0, th0, 0.0, sx, sy, 1.0, a)
+        res = gi.trace_geodesic(st, 1.0, a, r_escape=140.0)
+        assert res.status in ("captured", "escaped")
+        assert res.max_H_drift < 1e-7, (a, res.max_H_drift)
+        assert res.max_Q_drift < 1e-7, (a, res.max_Q_drift)
+
+
+def test_schwarzschild_shadow_bcrit_by_bisection():
+    def outcome(sx):
+        st = gi.camera_state(40.0, math.pi / 2, 0.0, sx, 0.0, 1.0, 0.0)
+        E, Lz, Qc, _H = gi.constants(st, 1.0, 0.0)
+        b = math.sqrt((Lz / E) ** 2 + Qc / E ** 2)
+        return gi.trace_geodesic(st, 1.0, 0.0, r_escape=140.0).status, b
+
+    lo, hi = 0.05, 0.20
+    _, blo = outcome(lo)
+    _, bhi = outcome(hi)
+    for _ in range(20):
+        mid = 0.5 * (lo + hi)
+        sm, bm = outcome(mid)
+        if sm == "captured":
+            lo, blo = mid, bm
+        else:
+            hi, bhi = mid, bm
+    b_meas = 0.5 * (blo + bhi)
+    assert b_meas == pytest.approx(3 * math.sqrt(3), rel=1e-4)
+
+
+def test_disk_crossing_recorded():
+    # Equatorial camera ray aimed slightly off-center crosses the
+    # disk plane outside ISCO for a Schwarzschild hole.
+    st = gi.camera_state(30.0, math.pi / 2 - 0.25, 0.0, 0.10, 0.05, 1.0, 0.0)
+    res = gi.trace_geodesic(st, 1.0, 0.0, r_escape=120.0, r_disk_out=20.0)
+    assert res.status in ("captured", "escaped")
+    for c in res.crossings:
+        assert abs(c[2] - math.pi / 2) < 1e-9
+        assert 6.0 <= c[1] <= 20.0
