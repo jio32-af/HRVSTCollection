@@ -99,3 +99,48 @@ Gate 3 results:
   (exact −3/8 within 6e-16) ✔. Chirp mass 30+30 M☉ = 26.116 M☉ ✔.
 
 Next actions: Phase 4 render_cli + WebGL2 visualizer + docs.
+
+---
+
+## Phase 4 — WebGL2 Visualizer, Renderer & Documentation ✔
+
+Implemented: `render_cli.py` (exact Hamiltonian traces per pixel,
+NT disk shading with g⁴ beaming, secondary crossings, stdlib PNG
+encoder, multiprocessing rows). Sample render `assets/render.png`
+160×90, spin 0.95, incl. 80°, 204 s / 12 procs (~0.1 s/ray at
+rtol 1e-9) — visually verified: shadow, upper/lower lensed arcs,
+right-side beaming. `web/index.html`: standalone WebGL2 app —
+GLSL ES 3.00 Mino-time geodesic raymarcher from the analytic ZAMO
+tetrad (conserved E/Lz/Q per ray, RK4, turning-point sign flips),
+fBm disk plasma sheared by Ω_K(r), separable thresholded Gaussian
+bloom (luminance smoothstep 1.0–1.6), ACES + vignette, RGBA16F
+with RGBA8 fallback (`EXT_color_buffer_float` checked), temporal
+sub-pixel jitter AA, damped drag orbit + pinch/wheel zoom,
+spin/inclination/exposure sliders, disk toggle,
+Performance/Ultra, collapsible glass HUD, keyboard shortcuts,
+Web Audio chirp (30+30 M☉, 6 s) + live oscilloscope, on-screen
+shaderCompile/link error banner with verbatim logs. `MATH.md`
+(§§1–7, incl. disclosed shader approximations) and `README.md`
+written; collection README structure updated.
+
+Final verification:
+- pytest: 18 passed in 9.4 s (rerun on final bytes).
+- Sample render regenerated and visually inspected (above).
+- JS syntax: parses clean (JXA SyntaxError-free; initial `$`
+  helper renamed to `el` for strict engines).
+- Web smoke (JXA DOM/WebGL stub harness on the exact page script):
+  SMOKE_OK — init, 3 frames via real rAF callbacks, spin slider
+  (ISCO 0.5 → 4.233 ✔ matches Python), keyboard disk toggle,
+  pointer-drag orbit (Δφ = 0.200), chirp play/stop (264,600
+  samples), scope draw.  Re-run after the bloom-threshold edit.
+- GLSL: all shaders begin `#version 300 es` + `precision highp
+  float;`; float-literal lint clean (bare ints only in comments /
+  int loop vars / layout qualifier).  No browser/GPU or
+  glslangValidator exists in this environment, so on-GPU shader
+  compilation remains UNVERIFIED — the page's error banner will
+  name the failing stage/log in a real browser.
+
+All phases complete. Remaining known limitations: shader disk
+profile is an analytic NT fit (Python integrates NT exactly);
+shader is Kerr-only (Q=0) while Python carries charge; Python
+renderer is slow (~0.1 s/ray); on-GPU WebGL2 run unverified here.

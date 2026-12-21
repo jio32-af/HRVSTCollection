@@ -99,6 +99,7 @@ HRVSTCollection/
 │   ├── network.py, layer.py, activations.py, loss.py
 │   ├── train.py, demo.py
 ├── HRVSTLab/             # tax-loss harvesting scanner (Streamlit); HRVSTSim/ (Barnes–Hut N-body engine, browser) lives inside
+├── HRVSTKerr/            # Kerr geodesic + GW engine (Python raytracer + WebGL2 visualizer)
 ├── requirements.txt
 ├── CONTRIBUTING.md
 └── .github/workflows/ci.yml

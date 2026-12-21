@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRVSTKerr — Kerr Black Hole Geodesic Visualizer</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden;
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color:#e8e6e1; }
+  #glcanvas { position:absolute; inset:0; width:100%; height:100%; display:block;
+    touch-action:none; outline:none; }
+  #glcanvas:focus-visible { outline:2px solid #d8a24a; outline-offset:-2px; }
+  #glError { position:absolute; top:0; left:0; right:0; z-index:40; display:none;
+    background:rgba(90,10,10,0.92); color:#fff; padding:10px 14px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:12px; }
+  #glError pre { max-height:180px; overflow:auto; white-space:pre-wrap; margin:6px 0; }
+  #glError button { background:#fff; color:#5a0a0a; border:0; border-radius:4px;
+    padding:4px 10px; cursor:pointer; font:inherit; }
+  #hud { position:absolute; top:14px; left:14px; z-index:20; width:248px;
+    background:rgba(8,10,14,0.55); backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px); border:1px solid rgba(255,255,255,0.18);
+    border-radius:12px; box-shadow:0 8px 32px rgba(0,0,0,0.45); }
+  #hud.collapsed { width:auto; }
+  #hudHeader { display:flex; align-items:center; justify-content:space-between;
+    padding:8px 12px; }
+  #hudTitle { font-size:11px; letter-spacing:0.14em; text-transform:uppercase;
+    color:#cbbfa8; }
+  #hudToggle { background:transparent; color:#e8e6e1; border:1px solid rgba(255,255,255,0.25);
+    border-radius:8px; padding:3px 9px; cursor:pointer; font-size:12px; }
+  #hudBody { padding:2px 14px 12px 14px; }
+  #hud.collapsed #hudBody, #hud.collapsed #hudTitle { display:none; }
+  .row { margin:9px 0; }
+  .row label { display:flex; justify-content:space-between; align-items:baseline;
+    font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#b9b2a4;
+    margin-bottom:4px; }
+  .val { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:12px;
+    color:#f0c97a; letter-spacing:0; text-transform:none; }
+  input[type=range] { width:100%; accent-color:#d8a24a; height:18px; margin:0; }
+  .checkrow { display:flex; align-items:center; gap:8px; font-size:13px; margin:10px 0; }
+  .checkrow input { accent-color:#d8a24a; width:16px; height:16px; }
+  .seg { display:flex; gap:6px; margin:4px 0 2px 0; }
+  .seg label { flex:1; text-align:center; font-size:12px; padding:5px 4px;
+    border:1px solid rgba(255,255,255,0.22); border-radius:8px; cursor:pointer;
+    text-transform:none; letter-spacing:0; color:#e8e6e1; margin:0; }
+  .seg input { position:absolute; opacity:0; }
+  .seg label:has(input:checked) { background:rgba(216,162,74,0.28); border-color:#d8a24a; }
+  .seg label:focus-within { outline:2px solid #d8a24a; }
+  #gwButton { width:100%; margin-top:10px; padding:8px 10px; border-radius:8px;
+    border:1px solid #d8a24a; background:rgba(216,162,74,0.16); color:#f5e3b8;
+    font-size:13px; cursor:pointer; }
+  #gwButton:hover { background:rgba(216,162,74,0.30); }
+  #scope { width:100%; height:64px; margin-top:8px; background:rgba(0,0,0,0.45);
+    border:1px solid rgba(255,255,255,0.14); border-radius:8px; display:block; }
+  #status { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:11px;
+    color:#a8a294; margin-top:9px; line-height:1.5; }
+  #hint { position:absolute; left:50%; transform:translateX(-50%); bottom:16px; z-index:25;
+    background:rgba(8,10,14,0.66); border:1px solid rgba(255,255,255,0.18);
+    border-radius:999px; padding:7px 16px; font-size:12.5px; color:#e8e6e1;
+    display:none; align-items:center; gap:10px; max-width:92vw; }
+  #hint button { background:transparent; border:0; color:#f0c97a; cursor:pointer;
+    font-size:12.5px; padding:2px 4px; }
+  @media (max-width:640px) {
+    #hud { left:8px; right:8px; top:auto; bottom:8px; width:auto; max-height:45vh;
+      overflow:auto; }
+    #hud.collapsed { right:auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition:none !important; animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<canvas id="glcanvas" tabindex="0" aria-label="Kerr black hole rendered by integrating null geodesics in Boyer-Lindquist coordinates. Drag to orbit, scroll to zoom." aria-describedby="hint"></canvas>
+
+<div id="glError" role="alert">
+  <div id="glErrorTitle">Shader error</div>
+  <pre id="glErrorLog"></pre>
+  <button id="glErrorCopy" type="button">Copy log</button>
+</div>
+
+<div id="hud">
+  <div id="hudHeader">
+    <span id="hudTitle">HRVSTKerr</span>
+    <button id="hudToggle" type="button" aria-expanded="true" aria-controls="hudBody">Hide HUD</button>
+  </div>
+  <div id="hudBody">
+    <div class="row">
+      <label for="spin">Spin a/M <span class="val" id="spinVal">0.950</span></label>
+      <input id="spin" type="range" min="0" max="0.998" step="0.001" value="0.95"
+             aria-valuetext="Spin a/M 0.950">
+    </div>
+    <div class="row">
+      <label for="incl">Inclination (θ₀) <span class="val" id="inclVal">80°</span></label>
+      <input id="incl" type="range" min="5" max="90" step="0.5" value="80"
+             aria-valuetext="Inclination 80 degrees">
+    </div>
+    <div class="row">
+      <label for="expo">Exposure <span class="val" id="expoVal">×1.10</span></label>
+      <input id="expo" type="range" min="0.3" max="2.5" step="0.01" value="1.1"
+             aria-valuetext="Exposure 1.10">
+    </div>
+    <label class="checkrow"><input id="disk" type="checkbox" checked> Accretion Disk</label>
+    <div class="row">
+      <label>Quality</label>
+      <div class="seg" role="radiogroup" aria-label="Quality">
+        <label><input type="radio" name="quality" value="perf" checked> Performance (60 FPS)</label>
+        <label><input type="radio" name="quality" value="ultra"> Ultra</label>
+      </div>
+    </div>
+    <button id="gwButton" type="button">Play Gravitational Wave Inspiral</button>
+    <canvas id="scope" width="440" height="128" aria-label="Gravitational wave strain oscilloscope"></canvas>
+    <div id="status" aria-live="polite">starting…</div>
+  </div>
+</div>
+
+<div id="hint" role="status">
+  <span id="hintText">Drag to orbit • Scroll to zoom • Drag Spin a/M toward 0.998 to bend light harder</span>
+  <button id="hintDismiss" type="button">Got it</button>
+</div>
+
+<script>
+"use strict";
+/* HRVSTKerr visualizer: true Kerr geodesic raymarcher (GLSL ES 3.00).
+   Photons are integrated in Boyer-Lindquist coordinates via the
+   separated first-order geodesic equations in Mino time, using the
+   conserved (E, Lz, Q) of each ray from the ZAMO camera tetrad.
+   Python reference (exact Hamiltonian RK45): ../geodesic_integrator.py */
+
+const VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const SCENE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform vec2 uRes;
+uniform float uSpin;        /* a/M, M = 1 */
+uniform float uCamR;
+uniform float uCamTheta;    /* inclination from spin axis, radians */
+uniform float uCamPhi;      /* camera azimuth, radians */
+uniform float uFov;         /* vertical half-angle tangent scale */
+uniform float uTime;
+uniform float uDiskOn;
+uniform int uSteps;
+uniform vec2 uJitter;       /* sub-pixel AA jitter (tangent units) */
+uniform float uIsco;
+uniform float uRout;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec3 p) {
+  vec3 ip = floor(p);
+  vec3 fp = fract(p);
+  fp = fp * fp * (3.0 - 2.0 * fp);
+  float n000 = hash12(ip.xy + ip.z * 17.0);
+  float n100 = hash12((ip.xy + vec2(1.0, 0.0)) + ip.z * 17.0);
+  float n010 = hash12(ip.xy + vec2(0.0, 1.0) + ip.z * 17.0);
+  float n110 = hash12((ip.xy + vec2(1.0, 1.0)) + ip.z * 17.0);
+  float n001 = hash12(ip.xy + (ip.z + 1.0) * 17.0);
+  float n101 = hash12((ip.xy + vec2(1.0, 0.0)) + (ip.z + 1.0) * 17.0);
+  float n011 = hash12((ip.xy + vec2(0.0, 1.0)) + (ip.z + 1.0) * 17.0);
+  float n111 = hash12((ip.xy + vec2(1.0, 1.0)) + (ip.z + 1.0) * 17.0);
+  float nx00 = mix(n000, n100, fp.x);
+  float nx10 = mix(n010, n110, fp.x);
+  float nx01 = mix(n001, n101, fp.x);
+  float nx11 = mix(n011, n111, fp.x);
+  return mix(mix(nx00, nx10, fp.y), mix(nx01, nx11, fp.y), fp.z);
+}
+float fbm(vec3 p) {
+  float s = 0.0;
+  float amp = 0.55;
+  for (int i = 0; i < 4; i++) {
+    s += amp * vnoise(p);
+    p = p * 2.13 + vec3(4.7, 9.2, 2.9);
+    amp *= 0.55;
+  }
+  return s;
+}
+vec3 blackbody(float tempK) {
+  /* Planckian locus approximation, tempK clamped inside. */
+  float t = clamp(tempK, 1200.0, 12000.0) / 100.0;
+  vec3 c;
+  if (t <= 66.0) {
+    c.r = 1.0;
+    c.g = clamp((99.4708025861 * log(t) - 161.1195681661) / 255.0, 0.0, 1.0);
+    c.b = t <= 19.0 ? 0.0
+      : clamp((138.5177312231 * log(t - 10.0) - 305.0447927307) / 255.0, 0.0, 1.0);
+  } else {
+    c.r = clamp(329.698727446 * pow(t - 60.0, -0.1332047592) / 255.0, 0.0, 1.0);
+    c.g = clamp(288.1221695283 * pow(t - 60.0, -0.0755148492) / 255.0, 0.0, 1.0);
+    c.b = 1.0;
+  }
+  return c;
+}
+vec3 stars(vec3 dir) {
+  vec3 cell = floor(dir * 140.0);
+  float h = hash12(cell.xy + cell.z * 57.0);
+  float star = smoothstep(0.997, 1.0, h);
+  return vec3(0.55, 0.6, 0.75) * star * 0.6;
+}
+
+float gSr;
+float gSth;
+vec3 geodDeriv(vec3 s, float E, float Lz, float Qc, float a) {
+  float r = s.x;
+  float th = clamp(s.y, 0.0001, 3.14149265);
+  float s2 = max(sin(th) * sin(th), 0.000001);
+  float cth = cos(th);
+  float Delta = r * r - 2.0 * r + a * a;
+  float P = (r * r + a * a) * E - a * Lz;
+  float R = P * P - Delta * ((Lz - a * E) * (Lz - a * E) + Qc);
+  float Theta = Qc - cth * cth * (-a * a * E * E + Lz * Lz / s2);
+  if (R < 0.0) { gSr = -gSr; R = 0.0; }
+  if (Theta < 0.0) { gSth = -gSth; Theta = 0.0; }
+  float dphi = Lz / s2 - a * E + a * P / max(Delta, 0.000001);
+  return vec3(gSr * sqrt(R), gSth * sqrt(Theta), dphi);
+}
+
+void main() {
+  float a = uSpin;
+  float r0 = uCamR;
+  float th0 = uCamTheta;
+  float aspect = uRes.x / max(uRes.y, 1.0);
+  float sx = (2.0 * vUv.x - 1.0) * aspect * uFov + uJitter.x;
+  float sy = (1.0 - 2.0 * vUv.y) * uFov + uJitter.y;
+
+  /* ZAMO tetrad at the camera (contravariant BL components). */
+  float cth0 = cos(th0);
+  float sth0 = sin(th0);
+  float Sigma0 = r0 * r0 + a * a * cth0 * cth0;
+  float Delta0 = r0 * r0 - 2.0 * r0 + a * a;
+  float A0 = (r0 * r0 + a * a) * (r0 * r0 + a * a)
+             - Delta0 * a * a * sth0 * sth0;
+  float alpha = sqrt(max(Delta0 * Sigma0 / A0, 0.000000001));
+  float omega = a * 2.0 * r0 / A0;
+  vec4 e0 = vec4(1.0 / alpha, 0.0, 0.0, omega / alpha);
+  vec4 er = vec4(0.0, sqrt(max(Delta0 / Sigma0, 0.0)), 0.0, 0.0);
+  vec4 eth = vec4(0.0, 0.0, 1.0 / sqrt(Sigma0), 0.0);
+  vec4 eph = vec4(0.0, 0.0, 0.0,
+                  sqrt(Sigma0) / max(sth0 * sqrt(max(A0, 0.000001)), 0.000001));
+  float invn = 1.0 / sqrt(1.0 + sx * sx + sy * sy);
+  vec4 dirv = (-er + sx * eph + sy * eth) * invn;
+  vec4 pup = e0 + dirv;
+
+  /* Covariant momenta at the camera -> conserved E, Lz, Q. */
+  float s20 = sth0 * sth0;
+  float gtt0 = -(1.0 - 2.0 * r0 / Sigma0);
+  float gtp0 = -a * s20 * 2.0 * r0 / Sigma0;
+  float gpp0 = s20 * (r0 * r0 + a * a + a * a * s20 * 2.0 * r0 / Sigma0);
+  float pt = gtt0 * pup.x + gtp0 * pup.w;
+  float pph = gtp0 * pup.x + gpp0 * pup.w;
+  float pth = Sigma0 * pup.z;
+  float E = -pt;
+  float Lz = pph;
+  float Qc = pth * pth + cth0 * cth0 * (-a * a * E * E
+             + Lz * Lz / max(s20, 0.000001));
+  gSr = -1.0;
+  gSth = pth >= 0.0 ? 1.0 : -1.0;
+
+  float rplus = 1.0 + sqrt(max(1.0 - a * a, 0.0));
+  vec3 pos = vec3(r0, th0, uCamPhi);
+  vec3 col = vec3(0.0);
+  int hits = 0;
+  bool escaped = false;
+  float halfPi = 1.57079632679;
+  for (int i = 0; i < uSteps; i++) {
+    float h = 0.012 * (0.35 + 0.22 * pos.x);
+    vec3 k1 = geodDeriv(pos, E, Lz, Qc, a);
+    vec3 k2 = geodDeriv(pos + 0.5 * h * k1, E, Lz, Qc, a);
+    vec3 k3 = geodDeriv(pos + 0.5 * h * k2, E, Lz, Qc, a);
+    vec3 k4 = geodDeriv(pos + h * k3, E, Lz, Qc, a);
+    vec3 npos = pos + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+    if (uDiskOn > 0.5 && hits < 3) {
+      float g0 = pos.y - halfPi;
+      float g1 = npos.y - halfPi;
+      if (g0 * g1 < 0.0) {
+        float frac = clamp(g0 / max(g0 - g1, 0.000000001), 0.0, 1.0);
+        if (g0 - g1 < 0.0) { frac = clamp(g0 / (g0 - g1), 0.0, 1.0); }
+        vec3 cp = mix(pos, npos, frac);
+        if (cp.x >= uIsco - 0.001 && cp.x <= uRout) {
+          float rr = cp.x;
+          float Om = 1.0 / (pow(rr, 1.5) + a);
+          float gttE = -(1.0 - 2.0 / rr);
+          float gtpE = -2.0 * a / rr;
+          float gppE = rr * rr + a * a + 2.0 * a * a / rr;
+          float ut = 1.0 / sqrt(max(-(gttE + 2.0 * gtpE * Om
+                                      + gppE * Om * Om), 0.000000001));
+          float gf = 1.0 / max(ut * (E - Om * Lz), 0.000001);
+          float prof = clamp((1.0 - sqrt(uIsco / rr))
+                             * pow(uIsco / rr, 2.0) * 8.0, 0.0, 1.5);
+          float ang = cp.z - Om * uTime * 2.0;
+          vec3 np3 = vec3(cos(ang) * log(rr) * 6.0,
+                          sin(ang) * log(rr) * 6.0, rr * 0.35);
+          float turb = 0.45 + 1.3 * fbm(np3 * vec3(1.0, 1.0, 2.5));
+          float tempK = (1500.0 + 10500.0 * pow(clamp(prof, 0.0, 1.0), 0.25)) * gf;
+          vec3 c3 = blackbody(tempK);
+          float dim = 1.0 / (1.0 + 0.8 * float(hits));
+          col += c3 * (gf * gf * gf * gf) * prof * turb * dim * 3.0;
+          hits++;
+        }
+      }
+    }
+    pos = npos;
+    pos.y = clamp(pos.y, 0.0001, 3.14149265);
+    if (pos.x <= rplus + 0.02) { break; }
+    if (pos.x >= 70.0) { escaped = true; break; }
+  }
+  if (escaped) {
+    vec3 sdir = vec3(sin(pos.y) * cos(pos.z), cos(pos.y),
+                     sin(pos.y) * sin(pos.z));
+    col += stars(sdir) * 0.7;
+  }
+  outColor = vec4(col, 1.0);
+}`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform vec2 uDir;
+float lumW(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return smoothstep(1.0, 1.6, l);
+}
+void main() {
+  vec3 c0 = texture(uTex, vUv).rgb;
+  vec3 s = c0 * lumW(c0) * 0.2270270270;
+  vec2 o1 = uDir * uTexel * 1.3846153846;
+  vec2 o2 = uDir * uTexel * 3.2307692308;
+  vec3 cp1 = texture(uTex, vUv + o1).rgb;
+  vec3 cm1 = texture(uTex, vUv - o1).rgb;
+  vec3 cp2 = texture(uTex, vUv + o2).rgb;
+  vec3 cm2 = texture(uTex, vUv - o2).rgb;
+  s += cp1 * lumW(cp1) * 0.3162162162;
+  s += cm1 * lumW(cm1) * 0.3162162162;
+  s += cp2 * lumW(cp2) * 0.0702702703;
+  s += cm2 * lumW(cm2) * 0.0702702703;
+  outColor = vec4(s, 1.0);
+}`;
+
+const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uExposure;
+uniform float uBloomStrength;
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
+               0.0, 1.0);
+}
+void main() {
+  vec3 hdr = texture(uScene, vUv).rgb
+           + texture(uBloom, vUv).rgb * uBloomStrength;
+  vec3 c = aces(hdr * uExposure);
+  vec2 d = vUv - 0.5;
+  c *= 1.0 - 0.25 * dot(d, d);
+  outColor = vec4(pow(c, vec3(0.4545454545)), 1.0);
+}`;
+
+/* ---------------- error banner ---------------- */
+const errBox = document.getElementById("glError");
+const errLog = document.getElementById("glErrorLog");
+const errTitle = document.getElementById("glErrorTitle");
+function showError(stage, detail) {
+  errTitle.textContent = "Shader error \u2014 " + stage +
+    " stage failed. Renderer halted; details below.";
+  errLog.textContent = String(detail || "(no detail)");
+  errBox.style.display = "block";
+}
+document.getElementById("glErrorCopy").addEventListener("click", () => {
+  const text = errTitle.textContent + "\n" + errLog.textContent;
+  if (navigator.clipboard) { navigator.clipboard.writeText(text).catch(() => {}); }
+});
+
+/* ---------------- ISCO in JS (Bardeen polynomial, Newton polish) ---------------- */
+function iscoRadius(a) {
+  let lo = 1.0, hi = 12.0;
+  const f = (r) => r * r - 6.0 * r + 8.0 * a * Math.sqrt(r) - 3.0 * a * a;
+  // Bisection on derivative-free marginal condition via x = sqrt(r):
+  // scan for the prograde root adjacent to the horizon instead.
+  let best = 6.0, bestAbs = 1e30, prevR = 1.0001, prevF = f(prevR);
+  for (let i = 1; i <= 2000; i++) {
+    const r = 1.0001 + (12.0 - 1.0001) * i / 2000;
+    const fr = f(r);
+    if (prevF === 0 || (prevF < 0) !== (fr < 0)) {
+      let x0 = prevR, x1 = r, f0 = prevF;
+      for (let k = 0; k < 80; k++) {
+        const m = 0.5 * (x0 + x1), fm = f(m);
+        if ((f0 < 0) !== (fm < 0)) { x1 = m; } else { x0 = m; f0 = fm; }
+      }
+      best = 0.5 * (x0 + x1);
+      break;
+    }
+    prevR = r; prevF = fr;
+  }
+  void lo; void hi; void bestAbs;
+  return best;
+}
+
+/* ---------------- GL setup ---------------- */
+const canvas = document.getElementById("glcanvas");
+const statusEl = document.getElementById("status");
+let renderer = null;
+
+function makeShader(gl, type, src, stageName) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    showError(stageName, gl.getShaderInfoLog(sh));
+    return null;
+  }
+  return sh;
+}
+function makeProgram(gl, vsSrc, fsSrc, label) {
+  const vs = makeShader(gl, gl.VERTEX_SHADER, vsSrc, "vertex");
+  const fs = makeShader(gl, gl.FRAGMENT_SHADER, fsSrc, "fragment");
+  if (!vs || !fs) { return null; }
+  const pr = gl.createProgram();
+  gl.attachShader(pr, vs);
+  gl.attachShader(pr, fs);
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) {
+    showError("link (" + label + ")", gl.getProgramInfoLog(pr));
+    return null;
+  }
+  return pr;
+}
+function makeFbo(gl, w, h, internalFormat, type) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0,
+                gl.RGBA, type, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                          gl.TEXTURE_2D, tex, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fbo, tex, ok, w, h };
+}
+
+const state = {
+  spin: 0.95, inclDeg: 80.0, exposure: 1.1, disk: true,
+  quality: "perf", camR: 28.0, camPhi: 0.0,
+  velPhi: 0.0, velTheta: 0.0, thetaOff: 0.0,
+  dragging: false, lastX: 0, lastY: 0, pointers: new Map(),
+  pinchDist: 0, frame: 0, isco: 1.5, hdr: true,
+};
+
+function initGL() {
+  const gl = canvas.getContext("webgl2", { antialias: false, depth: false,
+                                           stencil: false, alpha: false });
+  if (!gl) {
+    errTitle.textContent = "WebGL2 unavailable \u2014 this visualizer needs a " +
+      "WebGL2-capable browser/GPU (WebGL1 is not sufficient). Try a recent " +
+      "Chrome, Firefox, Safari, or Edge.";
+    errLog.textContent = "canvas.getContext('webgl2') returned null.";
+    errBox.style.display = "block";
+    statusEl.textContent = "WebGL2 unavailable";
+    return null;
+  }
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    errTitle.textContent = "Rendering context lost \u2014 reload the page to " +
+      "restore the visualizer.";
+    errLog.textContent = "webglcontextlost event fired.";
+    errBox.style.display = "block";
+  });
+  const scenePr = makeProgram(gl, VS, SCENE_FS, "scene");
+  const blurPr = makeProgram(gl, VS, BLUR_FS, "blur");
+  const compPr = makeProgram(gl, VS, COMPOSITE_FS, "composite");
+  if (!scenePr || !blurPr || !compPr) { return null; }
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER,
+                new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const ext = gl.getExtension("EXT_color_buffer_float");
+  state.hdr = !!ext;
+  return { gl, scenePr, blurPr, compPr, vao, sceneFbo: null, blurA: null,
+           blurB: null, w: 0, h: 0 };
+}
+
+function ensureFbos(r) {
+  const dpr = state.quality === "ultra" ? Math.min(window.devicePixelRatio || 1, 2)
+                                        : 1;
+  const w = Math.max(2, Math.floor(canvas.clientWidth * dpr));
+  const h = Math.max(2, Math.floor(canvas.clientHeight * dpr));
+  if (r.sceneFbo && r.w === w && r.h === h) { return; }
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+  }
+  const gl = r.gl;
+  const fmt = state.hdr ? gl.RGBA16F : gl.RGBA;
+  const type = state.hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  r.sceneFbo = makeFbo(gl, w, h, fmt, type);
+  r.blurA = makeFbo(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), fmt, type);
+  r.blurB = makeFbo(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), fmt, type);
+  r.w = w; r.h = h;
+  if (!r.sceneFbo.ok) {
+    state.hdr = false;
+    r.sceneFbo = makeFbo(gl, w, h, gl.RGBA, gl.UNSIGNED_BYTE);
+    r.blurA = makeFbo(gl, Math.max(2, w >> 1), Math.max(2, h >> 1),
+                      gl.RGBA, gl.UNSIGNED_BYTE);
+    r.blurB = makeFbo(gl, Math.max(2, w >> 1), Math.max(2, h >> 1),
+                      gl.RGBA, gl.UNSIGNED_BYTE);
+  }
+}
+
+function uni(gl, pr, name) { return gl.getUniformLocation(pr, name); }
+
+function renderFrame(r, nowSec) {
+  const gl = r.gl;
+  ensureFbos(r);
+  const w = r.w, h = r.h;
+  gl.bindVertexArray(r.vao);
+  gl.viewport(0, 0, w, h);
+  /* --- scene pass --- */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, r.sceneFbo.fbo);
+  gl.useProgram(r.scenePr);
+  const th0 = Math.min(Math.max(
+    (state.inclDeg + state.thetaOff) * Math.PI / 180.0, 0.05), Math.PI - 0.05);
+  gl.uniform2f(uni(gl, r.scenePr, "uRes"), w, h);
+  gl.uniform1f(uni(gl, r.scenePr, "uSpin"), state.spin);
+  gl.uniform1f(uni(gl, r.scenePr, "uCamR"), state.camR);
+  gl.uniform1f(uni(gl, r.scenePr, "uCamTheta"), th0);
+  gl.uniform1f(uni(gl, r.scenePr, "uCamPhi"), state.camPhi);
+  gl.uniform1f(uni(gl, r.scenePr, "uFov"), 0.24);
+  gl.uniform1f(uni(gl, r.scenePr, "uTime"), nowSec);
+  gl.uniform1f(uni(gl, r.scenePr, "uDiskOn"), state.disk ? 1.0 : 0.0);
+  gl.uniform1i(uni(gl, r.scenePr, "uSteps"),
+               state.quality === "ultra" ? 560 : 240);
+  // Temporal sub-pixel jitter (photon-ring anti-aliasing).
+  const jx = (Math.abs(Math.sin(state.frame * 12.9898) * 43758.5453) % 1 - 0.5);
+  const jy = (Math.abs(Math.sin(state.frame * 78.233) * 12543.21) % 1 - 0.5);
+  const pxTan = (2.0 * 0.24) / h;
+  gl.uniform2f(uni(gl, r.scenePr, "uJitter"), jx * pxTan, jy * pxTan);
+  gl.uniform1f(uni(gl, r.scenePr, "uIsco"), state.isco);
+  gl.uniform1f(uni(gl, r.scenePr, "uRout"), 20.0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  /* --- bloom: separable Gaussian at half res with per-tap
+         luminance threshold (smoothstep 1.0..1.6 in BLUR_FS), so
+         only the bright Doppler-beamed plasma blooms. --- */
+  const bw = r.blurA.w, bh = r.blurA.h;
+  gl.viewport(0, 0, bw, bh);
+  gl.useProgram(r.blurPr);
+  gl.uniform1i(uni(gl, r.blurPr, "uTex"), 0);
+  gl.uniform2f(uni(gl, r.blurPr, "uTexel"), 1.0 / w, 1.0 / h);
+  gl.uniform2f(uni(gl, r.blurPr, "uDir"), 1.0, 0.0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, r.blurA.fbo);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, r.sceneFbo.tex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform2f(uni(gl, r.blurPr, "uDir"), 0.0, 1.0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, r.blurB.fbo);
+  gl.bindTexture(gl.TEXTURE_2D, r.blurA.tex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  /* --- composite --- */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(r.compPr);
+  gl.uniform1i(uni(gl, r.compPr, "uScene"), 0);
+  gl.uniform1i(uni(gl, r.compPr, "uBloom"), 1);
+  gl.uniform1f(uni(gl, r.compPr, "uExposure"), state.exposure);
+  gl.uniform1f(uni(gl, r.compPr, "uBloomStrength"),
+               state.hdr ? 0.65 : 0.4);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, r.sceneFbo.tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, r.blurB.tex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+/* ---------------- controls ---------------- */
+const el = (id) => document.getElementById(id);
+function bindControls() {
+  const spin = el("spin"), incl = el("incl"), expo = el("expo");
+  spin.addEventListener("input", () => {
+    state.spin = parseFloat(spin.value);
+    state.isco = iscoRadius(state.spin);
+    el("spinVal").textContent = state.spin.toFixed(3);
+    spin.setAttribute("aria-valuetext", "Spin a/M " + state.spin.toFixed(3));
+  });
+  state.isco = iscoRadius(state.spin);
+  incl.addEventListener("input", () => {
+    state.inclDeg = parseFloat(incl.value);
+    el("inclVal").textContent = Math.round(state.inclDeg) + "\u00b0";
+    incl.setAttribute("aria-valuetext",
+                      "Inclination " + Math.round(state.inclDeg) + " degrees");
+  });
+  expo.addEventListener("input", () => {
+    state.exposure = parseFloat(expo.value);
+    el("expoVal").textContent = "\u00d7" + state.exposure.toFixed(2);
+    expo.setAttribute("aria-valuetext", "Exposure " + state.exposure.toFixed(2));
+  });
+  el("disk").addEventListener("change", (e) => { state.disk = e.target.checked; });
+  document.querySelectorAll('input[name="quality"]').forEach((el) => {
+    el.addEventListener("change", () => {
+      if (el.checked) {
+        state.quality = el.value;
+        announceQuality();
+      }
+    });
+  });
+  const hud = el("hud"), toggle = el("hudToggle");
+  toggle.addEventListener("click", () => {
+    const collapsed = hud.classList.toggle("collapsed");
+    toggle.textContent = collapsed ? "Show Controls" : "Hide HUD";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+  });
+  // Pointer orbit (damped) + pinch zoom.
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    state.dragging = true;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    dismissHint();
+    if (state.pointers.size === 2) {
+      const pts = [...state.pointers.values()];
+      state.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!state.pointers.has(e.pointerId)) { return; }
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.pointers.size === 2) {
+      const pts = [...state.pointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (state.pinchDist > 0) {
+        state.camR = clampR(state.camR * state.pinchDist / Math.max(d, 1));
+      }
+      state.pinchDist = d;
+      return;
+    }
+    if (!state.dragging) { return; }
+    const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    state.velPhi = dx * 0.005;
+    state.velTheta = dy * 0.003;
+    state.camPhi += state.velPhi;
+    state.thetaOff = clampTheta(state.thetaOff + state.velTheta);
+  });
+  const endPointer = (e) => {
+    state.pointers.delete(e.pointerId);
+    if (state.pointers.size === 0) { state.dragging = false; }
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.camR = clampR(state.camR * (e.deltaY > 0 ? 1.08 : 0.93));
+  }, { passive: false });
+  canvas.addEventListener("keydown", (e) => {
+    const k = e.key;
+    if (k === "ArrowLeft") { state.camPhi -= 0.08; }
+    else if (k === "ArrowRight") { state.camPhi += 0.08; }
+    else if (k === "ArrowUp") { state.thetaOff = clampTheta(state.thetaOff - 2); }
+    else if (k === "ArrowDown") { state.thetaOff = clampTheta(state.thetaOff + 2); }
+    else if (k === "+" || k === "=") { state.camR = clampR(state.camR * 0.92); }
+    else if (k === "-" || k === "_") { state.camR = clampR(state.camR * 1.08); }
+    else if (k === "h" || k === "H") { el("hudToggle").click(); }
+    else if (k === "d" || k === "D") {
+      const d = el("disk"); d.checked = !d.checked;
+      d.dispatchEvent(new Event("change"));
+    } else if (k === "q" || k === "Q") {
+      const next = state.quality === "perf" ? "ultra" : "perf";
+      document.querySelector('input[name="quality"][value="' + next + '"]').click();
+    } else if (k === "g" || k === "G") { toggleChirp(); }
+    else { return; }
+    e.preventDefault();
+  });
+}
+function clampR(r) { return Math.min(Math.max(r, 8.0), 80.0); }
+function clampTheta(d) { return Math.min(Math.max(d, -70.0), 70.0); }
+function announceQuality() {
+  statusEl.textContent = statusText(0);
+}
+function statusText(fps) {
+  const mode = state.hdr ? "RGBA16F" : "RGBA8 fallback";
+  const audio = gw.playing ? "chirp playing" : "audio idle";
+  return "spin " + state.spin.toFixed(3) + " \u00b7 incl " +
+    Math.round(state.inclDeg + state.thetaOff) + "\u00b0 \u00b7 " +
+    (state.quality === "ultra" ? "Ultra" : "Performance (60 FPS)") +
+    (fps ? " \u00b7 " + Math.round(fps) + " FPS" : "") +
+    "\n" + mode + " \u00b7 " + audio +
+    (state.hdr ? "" : "\nHDR unavailable \u2014 RGBA8 fallback (reduced bloom)");
+}
+
+/* ---------------- gravitational-wave chirp audio + scope ---------------- */
+const gw = { ctx: null, playing: false, source: null, startedAt: 0,
+             samples: null, sampleRate: 44100, duration: 6.0 };
+function buildChirpSamples() {
+  // Same leading-order inspiral as gravitational_waves.py (30+30 Msun),
+  // time-scaled to 6 s, f: 20 -> 800 Hz.
+  const TSUN = 4.9254909476412675e-6;
+  const mc = Math.pow(30 * 30, 0.6) / Math.pow(60, 0.2) * TSUN;
+  const n = Math.floor(gw.duration * gw.sampleRate);
+  const out = new Float32Array(n);
+  // tau(f) = K f^{-8/3}; invert on uniform t grid.
+  const K = (5 / 256) * Math.pow(mc, -5 / 3) * Math.pow(Math.PI, -8 / 3);
+  const tauStart = K * Math.pow(20, -8 / 3);
+  let phase = 0, prevF = 20, peak = 0;
+  const raw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const tau = tauStart * (1 - i / n) + 1e-12;
+    const f = Math.pow(tau / K, -3 / 8);
+    const dt = gw.duration / n;
+    phase += 2 * Math.PI * 0.5 * (f + prevF) * dt;
+    prevF = f;
+    const amp = Math.pow(Math.PI * f, 2 / 3);
+    const s = amp * Math.cos(phase);
+    raw[i] = s;
+    if (Math.abs(s) > peak) { peak = Math.abs(s); }
+  }
+  for (let i = 0; i < n; i++) { out[i] = raw[i] / (peak || 1); }
+  return out;
+}
+function drawScope(progress) {
+  const cv = el("scope"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+  if (!gw.samples) { return; }
+  const upto = Math.max(2, Math.floor(progress * gw.samples.length));
+  ctx.strokeStyle = "#f0c97a";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let x = 0; x < W; x++) {
+    const idx = Math.floor(x / W * upto);
+    const y = H / 2 - gw.samples[idx] * (H / 2 - 4);
+    if (x === 0) { ctx.moveTo(x, y); } else { ctx.lineTo(x, y); }
+  }
+  ctx.stroke();
+}
+function toggleChirp() {
+  const btn = el("gwButton");
+  if (gw.playing && gw.source) {
+    try { gw.source.stop(); } catch (e) { /* already stopped */ }
+    gw.playing = false;
+    btn.textContent = "Play Gravitational Wave Inspiral";
+    statusEl.textContent = statusText(0);
+    return;
+  }
+  try {
+    if (!gw.ctx) { gw.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+    if (gw.ctx.state === "suspended") { gw.ctx.resume(); }
+    if (!gw.samples) { gw.samples = buildChirpSamples(); }
+    const buf = gw.ctx.createBuffer(1, gw.samples.length, gw.sampleRate);
+    buf.getChannelData(0).set(gw.samples);
+    gw.source = gw.ctx.createBufferSource();
+    gw.source.buffer = buf;
+    gw.source.connect(gw.ctx.destination);
+    gw.startedAt = gw.ctx.currentTime;
+    gw.source.onended = () => {
+      if (gw.playing) { toggleChirp(); }
+    };
+    gw.source.start();
+    gw.playing = true;
+    btn.textContent = "Stop Chirp";
+  } catch (e) {
+    statusEl.textContent = "Audio suspended by browser \u2014 click Play " +
+      "Gravitational Wave Inspiral again to enable sound";
+    return;
+  }
+  statusEl.textContent = statusText(0);
+}
+el("gwButton").addEventListener("click", toggleChirp);
+
+/* ---------------- hints ---------------- */
+function hintSeen() {
+  try { return localStorage.getItem("kerr-hint-dismissed") === "1"; }
+  catch (e) {
+    statusEl.textContent = "Browser storage unavailable \u2014 hints may reappear";
+    return false;
+  }
+}
+function dismissHint() {
+  el("hint").style.display = "none";
+  try { localStorage.setItem("kerr-hint-dismissed", "1"); } catch (e) { /* warned above */ }
+}
+el("hintDismiss").addEventListener("click", dismissHint);
+
+/* ---------------- main loop ---------------- */
+let lastT = 0, fpsAcc = 0, fpsN = 0, fpsLast = performance.now();
+function frame(nowMs) {
+  requestAnimationFrame(frame);
+  if (!renderer) { return; }
+  const nowSec = nowMs / 1000.0;
+  if (!state.dragging) {
+    state.camPhi += state.velPhi;
+    state.thetaOff = clampTheta(state.thetaOff + state.velTheta);
+    state.velPhi *= 0.92;
+    state.velTheta *= 0.92;
+  }
+  renderFrame(renderer, nowSec);
+  state.frame++;
+  fpsAcc++; 
+  if (nowMs - fpsLast >= 1000) {
+    const fps = fpsAcc * 1000 / Math.max(nowMs - fpsLast, 1);
+    statusEl.textContent = statusText(fps);
+    fpsAcc = 0; fpsLast = nowMs;
+  }
+  if (gw.playing && gw.ctx) {
+    const prog = (gw.ctx.currentTime - gw.startedAt) / gw.duration;
+    drawScope(Math.min(Math.max(prog, 0), 1));
+  }
+  void lastT;
+}
+
+/* ---------------- boot ---------------- */
+bindControls();
+renderer = initGL();
+if (renderer) {
+  statusEl.textContent = statusText(0) +
+    (state.hdr ? "" : "\nHDR framebuffer unavailable \u2014 falling back to RGBA8 " +
+      "(reduced bloom precision, still fully interactive)");
+  if (!hintSeen()) { el("hint").style.display = "flex"; }
+  drawScope(0);
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
