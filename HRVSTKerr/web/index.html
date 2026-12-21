@@ -307,13 +307,23 @@ void main() {
                   (pth >= 0.0 ? 1.0 : -1.0) * sqrt(max(Theta0, 0.0)));
   /* Razor photon ring: distance in (xi, eta) impact space to the
      critical curve xi_c(rc), eta_c(rc) over spherical photon radii.
-     exp(-32 d^2) hairline in xi -- razor-thin, no fuzzy blob. */
+     exp(-48 d^2) hairline in xi -- razor-thin, no fuzzy blob. */
   float xiRay = Lz / max(E, 0.000001);
   float etaRay = Qc / max(E * E, 0.000000001);
   float dmin2 = 1.0e9;
   if (a > 0.01) {
-    for (int j = 0; j < 24; j++) {
-      float rc = mix(max(rplus + 0.05, 1.15), 4.2, float(j) / 23.0);
+    /* 96 samples in two zones (pow-spaced prograde, uniform
+       retrograde): at a -> 0.998 the critical curve bends sharply
+       at the ends and coarse uniform sampling under-resolves it
+       into a thick uneven hoop. */
+    for (int j = 0; j < 96; j++) {
+      float rc;
+      float rlo = max(rplus + 0.02, 1.08);
+      if (j < 48) {
+        rc = mix(rlo, 2.2, pow(float(j) / 47.0, 1.6));
+      } else {
+        rc = mix(2.2, 4.2, float(j - 48) / 47.0);
+      }
       float xiC = (rc * rc * (rc - 3.0) + a * a * rc + a * a) / (a * (1.0 - rc));
       float etaC = pow(rc, 3.0) * (4.0 * a * a - rc * pow(rc - 3.0, 2.0))
                    / (a * a * pow(rc - 1.0, 2.0));
@@ -326,7 +336,7 @@ void main() {
     float db = bRay - 5.196152422706632;
     dmin2 = db * db;
   }
-  float ringAmt = exp(-32.0 * dmin2);
+  float ringAmt = exp(-48.0 * dmin2);
 
   vec3 pos = vec3(r0, th0, uCamPhi);
   vec3 col = vec3(0.0);
@@ -378,14 +388,14 @@ void main() {
           float ang = phiHit + 2.2 * log(rr) - Om * uTime * 2.0;
           /* Low-frequency sampling = silky streaks (high-frequency
              sampling + high lane frequency reads as grain/stipple). */
-          vec3 np3 = vec3(cos(ang) * 1.7, sin(ang) * 1.7, log(rr) * 2.3);
-          float turb = fbm(np3 + vec3(rr * 0.35, -rr * 0.22, 0.0));
+          vec3 np3 = vec3(cos(ang) * 1.15, sin(ang) * 1.15, log(rr) * 1.7);
+          float turb = fbm(np3 + vec3(rr * 0.22, -rr * 0.14, 0.0));
           /* Analytic AA for the radial harmonics: fade lane
              contrast toward the mean where fwidth(phase) exceeds
              Nyquist, instead of aliasing into Moire rings. */
-          float laneAA = clamp(1.2 - fwidth(rr * 10.0), 0.12, 1.0);
-          float laneRaw = 0.38 + 0.62 * pow(
-            0.5 + 0.5 * sin(rr * 10.0 + turb * 4.0), 2.5);
+          float laneAA = clamp(1.2 - fwidth(rr * 7.0), 0.12, 1.0);
+          float laneRaw = 0.50 + 0.50 * pow(
+            0.5 + 0.5 * sin(rr * 7.0 + turb * 2.5), 2.0);
           float lane = mix(0.62, laneRaw, laneAA);
           float heat = clamp(pow(clamp(prof, 0.0, 1.0), 0.35)
                              * (0.45 + 0.55 * lane), 0.0, 1.0);
@@ -423,7 +433,8 @@ void main() {
   /* Razor photon ring (ringAmt precomputed from (xi, eta) distance
      to the critical curve): incandescent cream-gold hairline at
      the shadow edge, zero width away from b_crit -- no fuzzy blob. */
-  col += gargantuaRamp(1.0) * ringAmt * 1.4;
+  col += gargantuaRamp(0.92) * ringAmt * 0.9
+         * (escaped ? 1.0 : 0.5);
   if (escaped) {
     /* Faint lensing halo around the arches for rays that passed
        close to the hole, plus pinpoint stars (warped by lensing). */
