@@ -148,7 +148,7 @@ uniform float uFov;         /* vertical half-angle tangent scale */
 uniform float uTime;
 uniform float uDiskOn;
 uniform int uSteps;
-uniform vec2 uJitter;       /* sub-pixel AA jitter (tangent units) */
+uniform vec2 uJitter;       /* unused; jitter is in-shader per-pixel hash */
 uniform float uRoll;        /* camera roll, radians (~22 deg default) */
 uniform float uIsco;
 uniform float uRout;
@@ -238,8 +238,13 @@ void main() {
   float r0 = uCamR;
   float th0 = uCamTheta;
   float aspect = uRes.x / max(uRes.y, 1.0);
-  float sx = (2.0 * vUv.x - 1.0) * aspect * uFov + uJitter.x;
-  float sy = (1.0 - 2.0 * vUv.y) * uFov + uJitter.y;
+  /* Stable spatial sub-pixel jitter (per-pixel hash, constant per
+     frame -- temporal jitter reads as crawling grain/stipple). */
+  float pxTan = 2.0 * uFov / max(uRes.y, 1.0);
+  vec2 sjit = vec2(hash12(gl_FragCoord.xy * 0.37),
+                   hash12(gl_FragCoord.xy * 0.91 + 7.31)) - 0.5;
+  float sx = (2.0 * vUv.x - 1.0) * aspect * uFov + sjit.x * pxTan;
+  float sy = (1.0 - 2.0 * vUv.y) * uFov + sjit.y * pxTan;
   /* Diagonal camera roll (~22 deg): rotate ray coords by -roll so
      the image rolls +roll -- disk sweeps bottom-left to top-right. */
   float croll = cos(uRoll);
@@ -357,16 +362,18 @@ void main() {
           /* Gargantua lanes: Keplerian shear + radial ring harmonics
              modulated by fBm plasma, separated by dark dust gaps. */
           float ang = phiHit + 2.2 * log(rr) - Om * uTime * 2.0;
-          vec3 np3 = vec3(cos(ang) * 3.0, sin(ang) * 3.0, log(rr) * 4.0);
-          float turb = fbm(np3 + vec3(rr * 0.7, -rr * 0.45, 0.0));
-          float lane = 0.30 + 0.70 * pow(
-            0.5 + 0.5 * sin(rr * 22.0 + turb * 8.0), 3.0);
+          /* Low-frequency sampling = silky streaks (high-frequency
+             sampling + high lane frequency reads as grain/stipple). */
+          vec3 np3 = vec3(cos(ang) * 1.7, sin(ang) * 1.7, log(rr) * 2.3);
+          float turb = fbm(np3 + vec3(rr * 0.35, -rr * 0.22, 0.0));
+          float lane = 0.45 + 0.55 * pow(
+            0.5 + 0.5 * sin(rr * 14.0 + turb * 5.0), 2.0);
           float heat = clamp(pow(clamp(prof, 0.0, 1.0), 0.35)
                              * (0.45 + 0.55 * lane), 0.0, 1.0);
           float heatObs = clamp(heat * (0.30 + 0.70 * gf), 0.0, 1.0);
           vec3 c3 = gargantuaRamp(heatObs);
           float inten = (gf * gf * gf * gf) * prof * lane
-                        * (0.35 + 0.9 * turb) * transmit * 2.6;
+                        * (0.55 + 0.55 * turb) * transmit * 2.6;
           col += c3 * inten;
           float alpha = clamp(prof * lane * 0.85, 0.0, 1.0);
           transmit *= (1.0 - alpha);
@@ -376,7 +383,21 @@ void main() {
     }
     pos = npos;
     vel = nvel;
-    pos.y = clamp(pos.y, 0.0001, 3.14149265);
+    /* Polar crossing (never clamp): passing over the north pole is
+       (theta, phi) -> (-theta, phi + pi) with vtheta mirrored;
+       under the south pole: (theta, phi) -> (2pi - theta, phi + pi).
+       Clamping here traps rays on the axis -- the beaded vertical
+       line artifact.  The derivative evaluator still clamps its
+       local theta for the singular terms. */
+    if (pos.y < 0.0) {
+      pos.y = -pos.y;
+      pos.z += 3.14159265359;
+      vel.y = -vel.y;
+    } else if (pos.y > 3.14159265359) {
+      pos.y = 2.0 * 3.14159265359 - pos.y;
+      pos.z += 3.14159265359;
+      vel.y = -vel.y;
+    }
     if (pos.x <= rplus + 0.02) { break; }
     if (pos.x >= 70.0) { escaped = true; break; }
   }
@@ -628,11 +649,8 @@ function renderFrame(r, nowSec) {
   gl.uniform1i(uni(gl, r.scenePr, "uSteps"),
                state.quality === "ultra" ? 700 : 400);
   gl.uniform1f(uni(gl, r.scenePr, "uRoll"), 0.384); /* ~22 degrees */
-  // Temporal sub-pixel jitter (photon-ring anti-aliasing).
-  const jx = (Math.abs(Math.sin(state.frame * 12.9898) * 43758.5453) % 1 - 0.5);
-  const jy = (Math.abs(Math.sin(state.frame * 78.233) * 12543.21) % 1 - 0.5);
-  const pxTan = (2.0 * 0.42) / h;
-  gl.uniform2f(uni(gl, r.scenePr, "uJitter"), jx * pxTan, jy * pxTan);
+  // Sub-pixel jitter is computed in-shader from a stable per-pixel
+  // hash (temporal jitter caused crawling grain on the ring).
   gl.uniform1f(uni(gl, r.scenePr, "uIsco"), state.isco);
   gl.uniform1f(uni(gl, r.scenePr, "uRout"), 20.0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
