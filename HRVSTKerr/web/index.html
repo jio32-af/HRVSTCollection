@@ -207,21 +207,30 @@ vec3 stars(vec3 dir) {
   return vec3(0.75, 0.78, 0.88) * star * 0.55;
 }
 
-float gSr;
-float gSth;
-vec3 geodDeriv(vec3 s, float E, float Lz, float Qc, float a) {
+/* Second-order geodesic form in Mino time: state (r, th, phi, vr, vth)
+   with vr = dr/dgamma, vth = dtheta/dgamma as SIGNED velocities.
+   Differentiating vr^2 = R(r) gives rddot = R'(r)/2 (smooth through
+   turning points -- no sign flips, no sqrt singularities); likewise
+   thetaddot = Theta'(theta)/2.  R(th) potentials as in Python
+   radial_potential; R' with P = (r^2+a^2)E - aLz, K = (Lz-aE)^2+Q:
+   R' = 4rE*P - (2r-2)K.  Theta' from Theta = Q + a^2 E^2 cos^2(th)
+   - Lz^2 cot^2(th). */
+void geodDeriv2(vec3 s, vec2 vel, float E, float Lz, float Qc, float a,
+                out vec3 dpos, out vec2 dvel) {
   float r = s.x;
   float th = clamp(s.y, 0.0001, 3.14149265);
-  float s2 = max(sin(th) * sin(th), 0.000001);
-  float cth = cos(th);
+  float st = sin(th);
+  float ct = cos(th);
+  float s2 = max(st * st, 0.000001);
   float Delta = r * r - 2.0 * r + a * a;
   float P = (r * r + a * a) * E - a * Lz;
-  float R = P * P - Delta * ((Lz - a * E) * (Lz - a * E) + Qc);
-  float Theta = Qc - cth * cth * (-a * a * E * E + Lz * Lz / s2);
-  if (R < 0.0) { gSr = -gSr; R = 0.0; }
-  if (Theta < 0.0) { gSth = -gSth; Theta = 0.0; }
+  float K = (Lz - a * E) * (Lz - a * E) + Qc;
+  float Rprime = 4.0 * r * E * P - (2.0 * r - 2.0) * K;
+  float Thetaprime = -2.0 * a * a * E * E * st * ct
+                     + 2.0 * Lz * Lz * ct / max(s2 * st, 0.0000001);
   float dphi = Lz / s2 - a * E + a * P / max(Delta, 0.000001);
-  return vec3(gSr * sqrt(R), gSth * sqrt(Theta), dphi);
+  dpos = vec3(vel.x, vel.y, dphi);
+  dvel = vec2(0.5 * Rprime, 0.5 * Thetaprime);
 }
 
 void main() {
@@ -269,10 +278,37 @@ void main() {
   float Lz = pph;
   float Qc = pth * pth + cth0 * cth0 * (-a * a * E * E
              + Lz * Lz / max(s20, 0.000001));
-  gSr = -1.0;
-  gSth = pth >= 0.0 ? 1.0 : -1.0;
-
   float rplus = 1.0 + sqrt(max(1.0 - a * a, 0.0));
+  /* Initial signed velocities from R(r0), Theta(th0) (inward radial). */
+  float P0 = (r0 * r0 + a * a) * E - a * Lz;
+  float R0 = P0 * P0 - Delta0 * ((Lz - a * E) * (Lz - a * E) + Qc);
+  float Theta0 = Qc - cth0 * cth0 * (-a * a * E * E
+                 + Lz * Lz / max(s20, 0.000001));
+  vec2 vel = vec2(-sqrt(max(R0, 0.0)),
+                  (pth >= 0.0 ? 1.0 : -1.0) * sqrt(max(Theta0, 0.0)));
+  /* Razor photon ring: distance in (xi, eta) impact space to the
+     critical curve xi_c(rc), eta_c(rc) over spherical photon radii.
+     exp(-40 d^2) is ~0.14 wide in xi -- razor-thin, no fuzzy blob. */
+  float xiRay = Lz / max(E, 0.000001);
+  float etaRay = Qc / max(E * E, 0.000000001);
+  float dmin2 = 1.0e9;
+  if (a > 0.01) {
+    for (int j = 0; j < 24; j++) {
+      float rc = mix(max(rplus + 0.05, 1.15), 4.2, float(j) / 23.0);
+      float xiC = (rc * rc * (rc - 3.0) + a * a * rc + a * a) / (a * (1.0 - rc));
+      float etaC = pow(rc, 3.0) * (4.0 * a * a - rc * pow(rc - 3.0, 2.0))
+                   / (a * a * pow(rc - 1.0, 2.0));
+      float dd = (xiRay - xiC) * (xiRay - xiC)
+                 + 0.09 * (etaRay - etaC) * (etaRay - etaC);
+      if (dd < dmin2) { dmin2 = dd; }
+    }
+  } else {
+    float bRay = sqrt(max(xiRay * xiRay + etaRay, 0.0));
+    float db = bRay - 5.196152422706632;
+    dmin2 = db * db;
+  }
+  float ringAmt = exp(-40.0 * dmin2);
+
   vec3 pos = vec3(r0, th0, uCamPhi);
   vec3 col = vec3(0.0);
   int hits = 0;
@@ -280,18 +316,24 @@ void main() {
   float halfPi = 1.57079632679;
   float transmit = 1.0;
   float rmin = pos.x;
-  float nearT = 0.0;
   for (int i = 0; i < uSteps; i++) {
-    /* Adaptive step proportional to distance above the horizon:
-       fine near r_plus (photon sphere), coarse far away. */
-    float h = clamp(0.0035 * (pos.x - rplus) + 0.004, 0.004, 0.12);
-    if (pos.x < 4.5) { nearT += h; }
+    /* Mino-time step targeting small dr per step: dr/dgamma ~ r^2
+       at large r, so h ~ (r - r_plus)/(r^2 + a^2) keeps steps fine
+       near the photon sphere and sane far away (validated against
+       the Python Hamiltonian integrator). */
+    float h = clamp(0.03 * (pos.x - rplus + 0.3)
+                    / (pos.x * pos.x + a * a), 0.0002, 0.03);
     if (pos.x < rmin) { rmin = pos.x; }
-    vec3 k1 = geodDeriv(pos, E, Lz, Qc, a);
-    vec3 k2 = geodDeriv(pos + 0.5 * h * k1, E, Lz, Qc, a);
-    vec3 k3 = geodDeriv(pos + 0.5 * h * k2, E, Lz, Qc, a);
-    vec3 k4 = geodDeriv(pos + h * k3, E, Lz, Qc, a);
-    vec3 npos = pos + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+    vec3 dp1; vec2 dv1;
+    vec3 dp2; vec2 dv2;
+    vec3 dp3; vec2 dv3;
+    vec3 dp4; vec2 dv4;
+    geodDeriv2(pos, vel, E, Lz, Qc, a, dp1, dv1);
+    geodDeriv2(pos + 0.5 * h * dp1, vel + 0.5 * h * dv1, E, Lz, Qc, a, dp2, dv2);
+    geodDeriv2(pos + 0.5 * h * dp2, vel + 0.5 * h * dv2, E, Lz, Qc, a, dp3, dv3);
+    geodDeriv2(pos + h * dp3, vel + h * dv3, E, Lz, Qc, a, dp4, dv4);
+    vec3 npos = pos + (h / 6.0) * (dp1 + 2.0 * dp2 + 2.0 * dp3 + dp4);
+    vec2 nvel = vel + (h / 6.0) * (dv1 + 2.0 * dv2 + 2.0 * dv3 + dv4);
     if (uDiskOn > 0.5 && hits < 3 && transmit > 0.02) {
       float prevY = pos.y - halfPi;
       float currY = npos.y - halfPi;
@@ -318,7 +360,7 @@ void main() {
           vec3 np3 = vec3(cos(ang) * 3.0, sin(ang) * 3.0, log(rr) * 4.0);
           float turb = fbm(np3 + vec3(rr * 0.7, -rr * 0.45, 0.0));
           float lane = 0.30 + 0.70 * pow(
-            0.5 + 0.5 * sin(rr * 18.0 + turb * 10.0), 3.0);
+            0.5 + 0.5 * sin(rr * 22.0 + turb * 8.0), 3.0);
           float heat = clamp(pow(clamp(prof, 0.0, 1.0), 0.35)
                              * (0.45 + 0.55 * lane), 0.0, 1.0);
           float heatObs = clamp(heat * (0.30 + 0.70 * gf), 0.0, 1.0);
@@ -333,17 +375,14 @@ void main() {
       }
     }
     pos = npos;
+    vel = nvel;
     pos.y = clamp(pos.y, 0.0001, 3.14149265);
     if (pos.x <= rplus + 0.02) { break; }
     if (pos.x >= 70.0) { escaped = true; break; }
   }
-  /* Double-layered photon ring: rays that wind near the photon
-     sphere (large accumulated nearT) hug the shadow boundary at
-     b ~ b_crit.  Two smoothstep bands = razor inner ring + softer
-     outer layer, in incandescent cream-gold. */
-  float ringAmt = (smoothstep(0.8, 2.2, nearT) * 0.55
-                   + smoothstep(2.6, 4.8, nearT) * 0.95)
-                  * exp(-max(rmin - rplus, 0.0) * 0.35);
+  /* Razor photon ring (ringAmt precomputed from (xi, eta) distance
+     to the critical curve): incandescent cream-gold hairline at
+     the shadow edge, zero width away from b_crit -- no fuzzy blob. */
   col += gargantuaRamp(1.0) * ringAmt * 1.4;
   if (escaped) {
     /* Faint lensing halo around the arches for rays that passed
@@ -583,7 +622,7 @@ function renderFrame(r, nowSec) {
   gl.uniform1f(uni(gl, r.scenePr, "uCamR"), state.camR);
   gl.uniform1f(uni(gl, r.scenePr, "uCamTheta"), th0);
   gl.uniform1f(uni(gl, r.scenePr, "uCamPhi"), state.camPhi);
-  gl.uniform1f(uni(gl, r.scenePr, "uFov"), 0.24);
+  gl.uniform1f(uni(gl, r.scenePr, "uFov"), 0.42);
   gl.uniform1f(uni(gl, r.scenePr, "uTime"), nowSec);
   gl.uniform1f(uni(gl, r.scenePr, "uDiskOn"), state.disk ? 1.0 : 0.0);
   gl.uniform1i(uni(gl, r.scenePr, "uSteps"),
@@ -592,7 +631,7 @@ function renderFrame(r, nowSec) {
   // Temporal sub-pixel jitter (photon-ring anti-aliasing).
   const jx = (Math.abs(Math.sin(state.frame * 12.9898) * 43758.5453) % 1 - 0.5);
   const jy = (Math.abs(Math.sin(state.frame * 78.233) * 12543.21) % 1 - 0.5);
-  const pxTan = (2.0 * 0.24) / h;
+  const pxTan = (2.0 * 0.42) / h;
   gl.uniform2f(uni(gl, r.scenePr, "uJitter"), jx * pxTan, jy * pxTan);
   gl.uniform1f(uni(gl, r.scenePr, "uIsco"), state.isco);
   gl.uniform1f(uni(gl, r.scenePr, "uRout"), 20.0);
