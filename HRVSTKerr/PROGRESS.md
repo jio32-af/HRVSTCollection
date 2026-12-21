@@ -72,3 +72,30 @@ Gate 2 results (full run, /tmp/gate2_check.py, seed 20261221,
 - pytest: 12 passed (Phase 1 + Phase 2 subsets).
 
 Next actions: Phase 3 disk + GW + full test suite.
+
+---
+
+## Phase 3 — Disk Transfer, Gravitational Waves & Test Suite ✔
+
+Implemented: `accretion_disk.py` — `omega_k`, circular E/Lz,
+Novikov–Thorne flux profile (zero-torque at ISCO, log-grid
+cumulative integral), `novikov_thorne_T`, `color_temperature_kelvin`
+(1500–12000 K mapping), `blackbody_rgb` (Tanner–Helland),
+`emitter_4velocity`, `redshift_g` (p·u_obs / p·u_emit with ZAMO
+observer). `gravitational_waves.py` — `chirp_mass`, `tau_of_f`,
+`inspiral_waveform` (h+, hx; analytic τ(f) inversion + trapezoid
+phase), `peters_slope`, `chirp_audio_samples`, `write_wav`
+(16-bit PCM). Assets: `assets/chirp.wav` (6 s, 44.1 kHz, 20→800 Hz
+time-scaled), `assets/chirp.png` (waveform + f(t) plot).
+
+Gate 3 results:
+- pytest: 18 passed (8 Phase-1 + 4 Phase-2 + 6 Phase-3).
+- Novikov–Thorne: T(r_isco) = 0 exactly; a=0 peak T_geo = 0.1090 at
+  r = 11.36M; a=0.9 peak 0.2364 at r = 3.07M; falls outward.
+- Doppler asymmetry (a = 0.99, θ0 = 80°, r0 = 30M, symmetric
+  screen rays sx = ±0.14): approaching g = 1.382 (blueshift),
+  receding g = 0.256; g⁴ intensity ratio ≈ 850× (> 20× gate) ✔.
+- Peters scaling: fitted log f vs log τ slope = −0.3750000
+  (exact −3/8 within 6e-16) ✔. Chirp mass 30+30 M☉ = 26.116 M☉ ✔.
+
+Next actions: Phase 4 render_cli + WebGL2 visualizer + docs.

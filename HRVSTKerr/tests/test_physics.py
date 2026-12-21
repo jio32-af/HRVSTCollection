@@ -145,3 +145,85 @@ def test_disk_crossing_recorded():
     for c in res.crossings:
         assert abs(c[2] - math.pi / 2) < 1e-9
         assert 6.0 <= c[1] <= 20.0
+
+
+# ---------------- Phase 3: disk transfer + gravitational waves ----------------
+
+import accretion_disk as ad  # noqa: E402
+import gravitational_waves as gw  # noqa: E402
+
+
+def test_novikov_thorne_profile():
+    for a in (0.0, 0.9):
+        M = 1.0
+        ris = km.isco_radius(M, a)
+        prof = ad._nt_flux_profile(M, a)
+        assert ad.novikov_thorne_T(ris, M, a, _profile=prof) == 0.0
+        r_peak, t_peak = ad.disk_Tmax(M, a)
+        assert t_peak > 0.05
+        assert ris < r_peak < 4.0 * ris
+        # Temperature falls off far out (but remains positive inside grid).
+        assert ad.novikov_thorne_T(8.0 * ris, M, a, _profile=prof) < t_peak
+
+
+def test_blackbody_rgb_ranges():
+    r, g, b = ad.blackbody_rgb(3000.0)
+    assert r == pytest.approx(1.0) and 0.5 < g < 0.85 and 0.2 < b < 0.6
+    r2, g2, b2 = ad.blackbody_rgb(10000.0)
+    assert b2 == pytest.approx(1.0) and r2 < b2
+    assert ad.blackbody_rgb(0.0) == (0.0, 0.0, 0.0)
+
+
+def test_doppler_asymmetry_a099_incl80():
+    # Gate 3: strong left/right beaming asymmetry at a = 0.99, 80 deg.
+    # Symmetric screen rays hitting the disk on the approaching
+    # (g > 1) and receding (g < 1) sides; compare g^4 intensities.
+    a, M = 0.99, 1.0
+    th0 = math.radians(80.0)
+    r0 = 30.0
+
+    def primary_g(sx):
+        st = gi.camera_state(r0, th0, 0.0, sx, 0.0, M, a)
+        res = gi.trace_geodesic(st, M, a, r_escape=140.0)
+        if not res.crossings:
+            return None
+        c = res.crossings[0]
+        return ad.redshift_g(c, float(c[1]), M, a, cam=(r0, th0, 0.0))
+
+    g_app = primary_g(0.14)    # approaching side
+    g_rec = primary_g(-0.14)   # receding side
+    assert g_app is not None and g_rec is not None
+    assert g_app > 1.15, g_app
+    assert g_rec < 0.6, g_rec
+    assert (g_app ** 4) / (g_rec ** 4) > 20.0
+
+
+def test_chirp_mass_value():
+    # 30 + 30 Msun: Mc = 30 * 2^{-1/5} = 26.116...
+    assert gw.chirp_mass(30.0, 30.0) == pytest.approx(30.0 * 2 ** (-0.2), rel=1e-12)
+    assert gw.chirp_mass(10.0, 20.0) == pytest.approx(
+        (200.0) ** 0.6 / (30.0) ** 0.2, rel=1e-12)
+
+
+def test_inspiral_waveform_and_peters_slope():
+    w = gw.inspiral_waveform(30.0, 30.0, f_start=15.0, f_end=120.0, n=4000)
+    assert w["f_gw"][0] == pytest.approx(15.0, rel=1e-6)
+    assert w["f_gw"][-1] == pytest.approx(120.0, rel=1e-3)
+    assert np.all(np.diff(w["phi"]) >= 0)
+    # Amplitude grows toward merger.
+    amp = np.abs(w["h_plus"]) + np.abs(w["h_cross"])
+    assert amp[-100:].max() > 3.0 * amp[:100].max()
+    slope = gw.peters_slope(30.0, 30.0)
+    assert slope == pytest.approx(-3.0 / 8.0, abs=0.02)
+
+
+def test_wav_export(tmp_path):
+    samples, sr = gw.chirp_audio_samples(30.0, 30.0, seconds=1.0,
+                                         sample_rate=22050)
+    path = str(tmp_path / "chirp.wav")
+    gw.write_wav(path, samples, sr)
+    import wave as wavemod
+    with wavemod.open(path) as wf:
+        assert wf.getframerate() == 22050
+        assert wf.getnframes() == len(samples)
+        assert wf.getsampwidth() == 2
