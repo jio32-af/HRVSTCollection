@@ -232,9 +232,17 @@ void geodDeriv2(vec3 s, vec2 vel, float E, float Lz, float Qc, float a,
   float P = (r * r + a * a) * E - a * Lz;
   float K = (Lz - a * E) * (Lz - a * E) + Qc;
   float Rprime = 4.0 * r * E * P - (2.0 * r - 2.0) * K;
+  /* Polar regularization: sin^2 in the cot^2 / csc^2 terms is
+     floored within ~3 deg of the axis.  The exact terms diverge
+     at the poles (coordinate singularity, not physics -- the
+     Cartesian trajectory is smooth); floored denominators remove
+     the seam/dashed axis artifact while leaving mid-latitudes
+     untouched.  Pole crossing itself is handled by reflection
+     in the step loop (theta -> -theta, phi += pi). */
+  float s2reg = max(s2, 0.0025);
   float Thetaprime = -2.0 * a * a * E * E * st * ct
-                     + 2.0 * Lz * Lz * ct / max(s2 * st, 0.0000001);
-  float dphi = Lz / s2 - a * E + a * P / max(Delta, 0.000001);
+                     + 2.0 * Lz * Lz * ct / max(s2reg * st, 0.00001);
+  float dphi = Lz / s2reg - a * E + a * P / max(Delta, 0.000001);
   dpos = vec3(vel.x, vel.y, dphi);
   dvel = vec2(0.5 * Rprime, 0.5 * Thetaprime);
 }
@@ -299,7 +307,7 @@ void main() {
                   (pth >= 0.0 ? 1.0 : -1.0) * sqrt(max(Theta0, 0.0)));
   /* Razor photon ring: distance in (xi, eta) impact space to the
      critical curve xi_c(rc), eta_c(rc) over spherical photon radii.
-     exp(-40 d^2) is ~0.14 wide in xi -- razor-thin, no fuzzy blob. */
+     exp(-32 d^2) hairline in xi -- razor-thin, no fuzzy blob. */
   float xiRay = Lz / max(E, 0.000001);
   float etaRay = Qc / max(E * E, 0.000000001);
   float dmin2 = 1.0e9;
@@ -318,7 +326,7 @@ void main() {
     float db = bRay - 5.196152422706632;
     dmin2 = db * db;
   }
-  float ringAmt = exp(-40.0 * dmin2);
+  float ringAmt = exp(-32.0 * dmin2);
 
   vec3 pos = vec3(r0, th0, uCamPhi);
   vec3 col = vec3(0.0);
@@ -372,8 +380,13 @@ void main() {
              sampling + high lane frequency reads as grain/stipple). */
           vec3 np3 = vec3(cos(ang) * 1.7, sin(ang) * 1.7, log(rr) * 2.3);
           float turb = fbm(np3 + vec3(rr * 0.35, -rr * 0.22, 0.0));
-          float lane = 0.38 + 0.62 * pow(
-            0.5 + 0.5 * sin(rr * 17.0 + turb * 6.0), 2.5);
+          /* Analytic AA for the radial harmonics: fade lane
+             contrast toward the mean where fwidth(phase) exceeds
+             Nyquist, instead of aliasing into Moire rings. */
+          float laneAA = clamp(1.2 - fwidth(rr * 10.0), 0.12, 1.0);
+          float laneRaw = 0.38 + 0.62 * pow(
+            0.5 + 0.5 * sin(rr * 10.0 + turb * 4.0), 2.5);
+          float lane = mix(0.62, laneRaw, laneAA);
           float heat = clamp(pow(clamp(prof, 0.0, 1.0), 0.35)
                              * (0.45 + 0.55 * lane), 0.0, 1.0);
           float heatObs = clamp(heat * (0.25 + 0.85 * gf), 0.0, 1.0);
