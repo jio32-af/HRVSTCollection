@@ -1,0 +1,46 @@
+# HRVSTKerr — PROGRESS.md
+
+Master's-level Kerr black hole geodesic & gravitational-wave engine.
+Spec: `/Users/satvik/Downloads/HRVSTKerr_muse_ember_prompt.txt`
+(executed exactly, one phase at a time with verification gates).
+Units: geometrized G = c = 1 unless stated (M, a in length units;
+most tests use M = 1). Start: 2026-12-21 10:30 CST. Env:
+`HRVSTKerr/.venv` (numpy + pytest; installed with
+`pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org`
+because the sandbox CA store rejects PyPI TLS).
+
+Direction notes (sub-agents, 2026-12-21): UX — collapsible glass HUD
+top-left, exact slider labels, named error banners, keyboard/a11y;
+Art — Gargantua read (thin disk, secondary lensed arcs, hairline
+photon ring), blackbody palette white-blue inner → ember outer,
+bloom threshold 1.2 / strength 0.65, ACES exposure 1.1, defaults
+spin 0.95 / inclination 80° for first-frame Doppler asymmetry
+(UX suggested 0.90/75°; art direction adopted for the visual read).
+
+---
+
+## Phase 1 — Metric & Conserved Invariants (`kerr_metric.py`) ✔
+
+Implemented: `sigma`, `delta` (Kerr–Newman Δ = r² − 2Mr + a² + Q²),
+`metric_covariant`, `metric_contravariant`,
+`metric_contravariant_derivs` (exact dual-number analytic
+derivatives), `horizons`, `ergosphere_radius`, `omega_zamo`,
+`isco_radius` (Bardeen polynomial x⁴ − 6x² ± 8a*x − 3a*² = 0 in
+x = √(r/M), np.roots + 60-digit Decimal Newton polish),
+`photon_orbit_params` (ξ(r), η(r)), `radial_potential`,
+`photon_sphere_radii` (η = 0 cubic x³ − 3x ± 2a* = 0),
+`schwarzschild_bcrit`.
+
+Gate 1 results (M = 1):
+- r_ISCO(a=0) = 6.000000000000 (rel err 1.5e-16); r_ISCO(a=1, pro)
+  = 1.000000000000 (rel err 0.0 after Decimal polish; float Newton
+  stalled at 3.6e-6 from cancellation at the double root);
+  retrograde extremal = 9.000000000000. Known values reproduced:
+  a*=0.5 → 4.2330025 / 7.5545847; a*=0.9 → 2.3208830 / 8.7173523.
+- r_+ (a=0) = 2.0 exactly. Metric inverse: max |g·g⁻¹ − I| < 2.3e-16.
+  Analytic derivs vs central FD: max diff 6.7e-11 (r), 4.5e-11 (θ).
+  Photon params: |R| < 6e-14, |R′| < 6e-8 (FD noise) at test radii.
+  Photon radii a*=0.9: prograde 1.5578546, retrograde 3.9102679.
+- pytest (Phase-1 subset): 8 passed.
+
+Next actions: Phase 2 geodesic integrator.
